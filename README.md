@@ -1,7 +1,7 @@
 # UIU UCAM Course Evaluation Automator
 
 **Author**: **Irfan Haider Abir** ([@iRfANhAiDeRABiR](https://github.com/iRfANhAiDeRABiR))  
-**Version**: `1.0.2` (Manifest V3 — Chrome & Firefox)  
+**Version**: `1.1.0` (Manifest V3 — Chrome & Firefox)  
 **Chrome Web Store**: [Install from Chrome Web Store](https://chromewebstore.google.com/detail/uiu-ucam-evaluation-autom/meooagbgjigmhcmbbfjbkdnjdicgccea)  
 **Website**: [https://irfanhaiderabir.github.io/UIU-Course-Evaluation-Tool/](https://irfanhaiderabir.github.io/UIU-Course-Evaluation-Tool/)
 
@@ -9,6 +9,7 @@
 
 ## ✨ Features
 
+- **✨ UCAM V3 Course Evaluation Support**: Full support for the redesigned UCAM V3 Evaluation Form (`/Employee/EvaluationForm.aspx`), including direct top-navbar navigation, ASP.NET AJAX `UpdatePanel` partial postbacks, `.pill-options` rating selectors (Theory, Lab, and Business courses), Evaluation Summary progress tracking, and automatic V3 "Saved" dialog handling.
 - **⚡ One-Click Active Session Evaluation**: Automatically detects when you are already logged into `ucam.uiu.ac.bd` and evaluates your courses with a single click—no need to re-enter credentials.
 - **📋 Per-Course Checklist & Live Skip**: Choose which enrolled courses to automate and which to skip for manual evaluation, or click **⏩ Skip** directly from the on-page floating badge.
 - **🎯 Customizable Expected Grade**: Select your target expected grade (`A`, `A-`, `B+`, `B`, etc.) across all course evaluations.

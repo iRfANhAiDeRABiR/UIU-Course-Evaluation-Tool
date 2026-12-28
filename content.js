@@ -7,8 +7,8 @@
  * ============================================================================
  */
 
-// Override window.alert and window.confirm in page context to prevent modal blocking
-(function injectModalOverrides() {
+// Override window.alert / window.confirm and hook ASP.NET AJAX UpdatePanel lifecycle in page context
+(function injectPageHooks() {
   const script = document.createElement("script");
   script.textContent = `
     /* Developed by IRFAN HAIDER ABIR (iabir2230474) */
@@ -24,16 +24,69 @@
       console.log("[UCAM Automator by iabir2230474] Auto-accepted confirm:", msg);
       return true;
     };
+    (function hookAspNetAjax() {
+      var hooked = false;
+      function tryHook() {
+        if (hooked) return true;
+        try {
+          if (window.Sys && window.Sys.WebForms && window.Sys.WebForms.PageRequestManager) {
+            var prm = window.Sys.WebForms.PageRequestManager.getInstance();
+            if (prm && typeof prm.add_endRequest === "function") {
+              hooked = true;
+              if (typeof prm.add_beginRequest === "function") {
+                prm.add_beginRequest(function() {
+                  window.dispatchEvent(new CustomEvent("__ucam_postback_begin__"));
+                });
+              }
+              prm.add_endRequest(function(sender, args) {
+                var errMsg = "";
+                try {
+                  if (args && typeof args.get_error === "function" && args.get_error()) {
+                    errMsg = String(args.get_error().message || args.get_error());
+                  }
+                } catch (e) {}
+                window.dispatchEvent(new CustomEvent("__ucam_postback_complete__", { detail: { error: errMsg } }));
+              });
+              return true;
+            }
+          }
+        } catch (e) {}
+        return false;
+      }
+      if (!tryHook()) {
+        var attempts = 0;
+        var timer = setInterval(function() {
+          attempts++;
+          if (tryHook() || attempts > 24) clearInterval(timer);
+        }, 250);
+      }
+    })();
   `;
   (document.head || document.documentElement).appendChild(script);
   script.remove();
 })();
 
 let lastPageAlertMessage = null;
+let lastPostbackId = 0;
+let lastPostbackError = "";
+let isAspNetPostbackInFlight = false;
+let skipRequestedCourseId = null;
+
 window.addEventListener("__ucam_page_alert__", (e) => {
   if (e && e.detail) {
     lastPageAlertMessage = String(e.detail);
   }
+});
+
+window.addEventListener("__ucam_postback_begin__", () => {
+  isAspNetPostbackInFlight = true;
+  lastPostbackError = "";
+});
+
+window.addEventListener("__ucam_postback_complete__", (e) => {
+  isAspNetPostbackInFlight = false;
+  lastPostbackId += 1;
+  lastPostbackError = (e && e.detail && e.detail.error) ? String(e.detail.error) : "";
 });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -129,13 +182,16 @@ function showFloatingBadge(text, isError = false, progress = null, courseToSkip 
         e.stopPropagation();
         skipBtn.disabled = true;
         skipBtn.textContent = "Skipping...";
+        skipRequestedCourseId = courseToSkip.id;
         const st = await chrome.storage.local.get("skippedCourses");
         const sk = st.skippedCourses || [];
         if (!sk.includes(courseToSkip.id)) sk.push(courseToSkip.id);
         await chrome.storage.local.set({ skippedCourses: sk });
         await appendLog(`⏩ Skipped course: '${courseToSkip.name}' (Marked for manual review).`);
         showFloatingBadge(`Skipped ${courseToSkip.name}...`, false);
-        setTimeout(safeRunAutomation, 600);
+        if (!isRunningAutomation) {
+          setTimeout(safeRunAutomation, 400);
+        }
       });
       rightActions.appendChild(skipBtn);
     }
@@ -259,6 +315,7 @@ function renderQuickActionButton() {
 
     quickBtn.addEventListener("click", async () => {
       quickBtn.remove();
+      skipRequestedCourseId = null;
       await chrome.storage.local.set({
         isAutomating: true,
         targetGrade: data.savedGrade || "A",
@@ -266,6 +323,7 @@ function renderQuickActionButton() {
         currentStatus: "Starting one-click evaluation...",
         logs: ["Starting one-click evaluation on active session..."],
         loginAttempts: 0,
+        retryCount: 0,
         courseProgress: null
       });
       safeRunAutomation();
@@ -444,7 +502,7 @@ function showToastNotification(message, title = "Notification", type = "error", 
 }
 
 // Full-screen Dual-Side Confetti Cannons Celebration Engine
-function triggerDualSideCelebration(statusText = "Completed!") {
+function triggerDualSideCelebration(statusText = "Completed!", targetGrade = "A") {
   removeFloatingBadge();
 
   // Create full-screen celebration canvas
@@ -453,7 +511,12 @@ function triggerDualSideCelebration(statusText = "Completed!") {
   canvas.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:9999999;";
   document.body.appendChild(canvas);
 
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext ? canvas.getContext("2d") : null;
+  if (!ctx) {
+    canvas.remove();
+    showCelebrationModal(statusText, targetGrade);
+    return;
+  }
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
 
@@ -571,11 +634,11 @@ function triggerDualSideCelebration(statusText = "Completed!") {
   requestAnimationFrame(render);
 
   // Show congratulatory celebration modal
-  showCelebrationModal(statusText);
+  showCelebrationModal(statusText, targetGrade);
 }
 
 // Celebration Modal Popup Dialog
-function showCelebrationModal(statusText) {
+function showCelebrationModal(statusText, targetGrade = "A") {
   const existing = document.getElementById("ucam-celebration-modal");
   if (existing) existing.remove();
 
@@ -612,7 +675,7 @@ function showCelebrationModal(statusText) {
       <div style="font-size: 56px; margin-bottom: 12px; animation: ucamBounce 1.2s infinite alternate;">🎉</div>
       <h2 style="color: #0f172a; margin: 0 0 8px 0; font-size: 23px; font-weight: 800; letter-spacing: -0.3px;">Evaluation Completed!</h2>
       <p style="color: #475569; font-size: 14px; margin: 0 0 16px 0; line-height: 1.55;">
-        All your courses have been evaluated successfully with <strong>Grade A</strong> and <strong>Strongly Agree</strong> ratings!
+        All your courses have been evaluated successfully with <strong>Grade <span id="ucam-celebration-grade-val">A</span></strong> and <strong>Strongly Agree</strong> ratings!
       </p>
       <div style="
         background: #f0fdf4;
@@ -657,6 +720,11 @@ function showCelebrationModal(statusText) {
   `;
 
   document.body.appendChild(modal);
+
+  const gradeVal = modal.querySelector("#ucam-celebration-grade-val");
+  if (gradeVal) {
+    gradeVal.textContent = targetGrade || "A";
+  }
 
   const statusVal = modal.querySelector("#ucam-celebration-status-val");
   if (statusVal) {
@@ -756,6 +824,282 @@ async function handleLoginError(err) {
   showToastNotification(err.message, err.title, "error", 6500);
 }
 
+// =========================================================================
+// UCAM V3 Evaluation Form Helpers (UpdatePanel AJAX, Pill Radios, Summary)
+// =========================================================================
+function isElementVisible(el) {
+  if (!el) return false;
+  let cur = el;
+  while (cur && cur.nodeType === 1) {
+    if (cur.hidden) return false;
+    const style = window.getComputedStyle(cur);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    cur = cur.parentElement;
+  }
+  return true;
+}
+
+function isProgressVisible() {
+  const prog = document.getElementById("divProgress");
+  if (!prog) return false;
+  return isElementVisible(prog);
+}
+
+function getV3SummaryStats() {
+  const summaryEl = document.querySelector("#ctl00_MainContainer_Panel1 .summary, .v3 .summary");
+  if (!summaryEl) return null;
+  let total = null;
+  let completed = null;
+  let pending = null;
+  const blocks = summaryEl.children;
+  for (let i = 0; i < blocks.length; i++) {
+    const labelEl = blocks[i].querySelector(".stat-label");
+    const valEl = blocks[i].querySelector(".stat-value");
+    if (!labelEl || !valEl) continue;
+    const label = labelEl.textContent.trim().toLowerCase();
+    const num = parseInt(valEl.textContent.trim(), 10);
+    if (Number.isNaN(num)) continue;
+    if (label.includes("total")) total = num;
+    else if (label.includes("completed")) completed = num;
+    else if (label.includes("pending")) pending = num;
+  }
+  if (total === null && completed === null && pending === null) return null;
+  return { total, completed, pending };
+}
+
+function getCompletedTileMatchers() {
+  const tiles = Array.from(document.querySelectorAll("#ctl00_MainContainer_Panel1 .tiles .tile, .v3 .tiles .tile"));
+  const completed = [];
+  for (const tile of tiles) {
+    const badge = tile.querySelector(".badge-v3");
+    const badgeText = badge ? badge.textContent.trim().toLowerCase() : "";
+    const hasEvaluateLink = !!tile.querySelector("a[id$='_lbEvaluate'], a.link-btn");
+    const isGoodTile =
+      tile.classList.contains("good") ||
+      (badgeText && !badgeText.includes("pending") && !hasEvaluateLink);
+    if (!isGoodTile) continue;
+
+    const code = (tile.querySelector(".tile-code")?.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const section = (tile.querySelector(".tile-meta b")?.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (code) {
+      completed.push({ code, section });
+    }
+  }
+  return completed;
+}
+
+function isOptionCompletedByTile(optionText, completedMatchers) {
+  if (!completedMatchers || completedMatchers.length === 0) return false;
+  const norm = optionText.replace(/\s+/g, " ").trim().toLowerCase();
+  return completedMatchers.some(({ code, section }) => {
+    if (!norm.includes(code)) return false;
+    if (!section) return true;
+    const escapedSection = section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const secPattern = new RegExp(`\\(\\s*${escapedSection}\\s*\\)`, "i");
+    return secPattern.test(norm);
+  });
+}
+
+function getPendingCoursesFromPage() {
+  const courseSelect = document.getElementById("ctl00_MainContainer_ddlAcaCalSection");
+  if (!courseSelect) return [];
+  const completedMatchers = getCompletedTileMatchers();
+  return Array.from(courseSelect.options)
+    .filter((opt) => opt.value !== "0_0" && opt.value !== "0" && opt.text.trim() !== "Select")
+    .filter((opt) => !isOptionCompletedByTile(opt.text, completedMatchers))
+    .map((opt) => ({ id: opt.value, name: opt.text.trim() }));
+}
+
+function readAndDismissV3Dialog() {
+  const overlay = document.getElementById("evMsgOverlay");
+  if (!overlay || !overlay.classList.contains("open")) return null;
+
+  const dialog = document.getElementById("evMsgDialog");
+  const titleEl = document.getElementById("evMsgTitle");
+  const bodyEl = document.getElementById("evMsgBody");
+  const closeBtn = document.getElementById("evMsgClose");
+
+  const title = titleEl ? titleEl.textContent.trim() : "";
+  const body = bodyEl ? bodyEl.textContent.trim() : "";
+  const isOk = !!(dialog && dialog.classList.contains("ok")) || /^saved$/i.test(title);
+
+  if (closeBtn) {
+    closeBtn.click();
+  }
+  overlay.classList.remove("open");
+
+  return { isOk, title, body };
+}
+
+function getVisibleToastrError() {
+  const errEl = document.querySelector("#toast-container .toast-error .toast-message, #toast-container .toast-error");
+  if (!errEl || !isElementVisible(errEl)) return "";
+  return (errEl.textContent || "").trim();
+}
+
+function getQuestionRadioGroups() {
+  const scope =
+    document.getElementById("ctl00_MainContainer_UpdatePanel03") ||
+    document.getElementById("ctl00_MainContainer_pnOnOff") ||
+    document;
+
+  const allRadios = Array.from(scope.querySelectorAll("input[type='radio']"));
+  const groupMap = new Map();
+
+  for (const radio of allRadios) {
+    if (radio.disabled) continue;
+    // In V3 .pill-options CSS, the native radio input can be visually hidden while its <label> pill is visible
+    const container = radio.closest(".pill-options, td, tr") || radio.parentElement;
+    if (container && !isElementVisible(container)) continue;
+
+    const key = radio.name || radio.closest("[qid]")?.getAttribute("qid") || radio.id;
+    if (!groupMap.has(key)) groupMap.set(key, []);
+    groupMap.get(key).push(radio);
+  }
+
+  return Array.from(groupMap.values());
+}
+
+function pickPreferredRadio(groupRadios) {
+  const val5 = groupRadios.find((r) => String(r.value).trim() === "5");
+  if (val5) return val5;
+
+  let best = null;
+  let bestNum = -Infinity;
+  for (const r of groupRadios) {
+    const n = Number(r.value);
+    if (!Number.isNaN(n) && n > bestNum) {
+      bestNum = n;
+      best = r;
+    }
+  }
+  return best || groupRadios[0] || null;
+}
+
+function selectRadioOption(radio) {
+  if (!radio) return false;
+  let label = null;
+  if (radio.id) {
+    const escapedId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(radio.id) : radio.id.replace(/"/g, '\\"');
+    label = document.querySelector(`label[for="${escapedId}"]`);
+  }
+  const scrollTarget = label || radio.closest("tr") || radio;
+  try {
+    if (scrollTarget && typeof scrollTarget.scrollIntoView === "function") {
+      scrollTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  } catch (e) {}
+
+  if (!radio.checked) {
+    if (label) {
+      label.click();
+    } else {
+      radio.click();
+    }
+  }
+
+  if (!radio.checked) {
+    radio.checked = true;
+    radio.dispatchEvent(new Event("input", { bubbles: true }));
+    radio.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  return radio.checked;
+}
+
+function findSaveButton() {
+  const candidateIds = [
+    "ctl00_MainContainer_btnTheorySubmit",
+    "ctl00_MainContainer_btnLabSubmit",
+    "ctl00_MainContainer_btnBusSubmit",
+    "ctl00_MainContainer_btnTheoryTop",
+    "ctl00_MainContainer_btnLabTop",
+    "ctl00_MainContainer_btnBusTop"
+  ];
+  for (const id of candidateIds) {
+    const el = document.getElementById(id);
+    if (el && !el.disabled && isElementVisible(el)) return el;
+  }
+  const scope = document.getElementById("ctl00_MainContainer_UpdatePanel03") || document;
+  return (
+    Array.from(
+      scope.querySelectorAll("input[type='submit'][value='Save'], input[type='submit'].btn-primary-v3, button.btn-primary-v3")
+    ).find((el) => !el.disabled && isElementVisible(el)) || null
+  );
+}
+
+async function waitForAjaxPostback({ prevPostbackId, timeoutMs = 12000, predicate = null, abortCourseId = null } = {}) {
+  const watchIds = [
+    "ctl00_MainContainer_UpdatePanel01",
+    "ctl00_MainContainer_UpdatePanel02",
+    "ctl00_MainContainer_UpdatePanel03",
+    "ctl00_MainContainer_UpdatePanel4",
+    "evMsgOverlay"
+  ];
+
+  let sawMutation = false;
+  let lastMutationAt = 0;
+  const observers = [];
+
+  if (typeof MutationObserver !== "undefined") {
+    for (const id of watchIds) {
+      const target = document.getElementById(id);
+      if (!target) continue;
+      const obs = new MutationObserver(() => {
+        sawMutation = true;
+        lastMutationAt = Date.now();
+      });
+      obs.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+      observers.push(obs);
+    }
+  }
+
+  const cleanup = () => {
+    for (const obs of observers) {
+      try { obs.disconnect(); } catch (e) {}
+    }
+  };
+
+  const startedAt = Date.now();
+  try {
+    while (Date.now() - startedAt < timeoutMs) {
+      await sleep(150);
+
+      const st = await chrome.storage.local.get(["isAutomating"]);
+      if (!st.isAutomating) {
+        return { completed: false, stopped: true };
+      }
+
+      if (abortCourseId && skipRequestedCourseId === abortCourseId) {
+        return { completed: false, skipped: true };
+      }
+
+      const progressActive = isProgressVisible();
+
+      // 1. Exact ASP.NET AJAX PageRequestManager endRequest completion
+      if (lastPostbackId > prevPostbackId && !isAspNetPostbackInFlight && !progressActive) {
+        await sleep(250);
+        return { completed: true, source: "prm", error: lastPostbackError };
+      }
+
+      // 2. Fallback: DOM mutation settled (works even if PageRequestManager hook isn't active)
+      if (sawMutation && !isAspNetPostbackInFlight && !progressActive && Date.now() - lastMutationAt >= 350) {
+        if (!predicate || predicate()) {
+          return { completed: true, source: "dom", error: "" };
+        }
+      }
+
+      // 3. Predicate satisfied directly (e.g., V3 dialog opened)
+      if (predicate && predicate() && !isAspNetPostbackInFlight && !progressActive && Date.now() - startedAt >= 350) {
+        return { completed: true, source: "predicate", error: "" };
+      }
+    }
+    return { completed: false, timedOut: true };
+  } finally {
+    cleanup();
+  }
+}
+
 // Main Automation Controller with comprehensive error handling
 async function runAutomation() {
   try {
@@ -765,6 +1109,7 @@ async function runAutomation() {
       "password",
       "targetGrade",
       "evaluatedCourses",
+      "skippedCourses",
       "loginAttempts",
       "retryCount"
     ]);
@@ -775,7 +1120,7 @@ async function runAutomation() {
     }
 
     const pathname = window.location.pathname.toLowerCase();
-    await sleep(800);
+    await sleep(600);
 
     // =========================================================================
     // 1. LOGIN PAGE (LogIn.aspx or root)
@@ -797,7 +1142,7 @@ async function runAutomation() {
 
       if (!userField || !passField || !loginBtn) {
         await appendLog("Login form fields not ready yet. Retrying...", false);
-        setTimeout(runAutomation, 1500);
+        setTimeout(safeRunAutomation, 1500);
         return;
       }
 
@@ -900,73 +1245,72 @@ async function runAutomation() {
     }
 
     // =========================================================================
-    // 2. STUDENT HOME PAGE (StudentHome.aspx)
+    // 2. ANY AUTHENTICATED UCAM PAGE EXCEPT EVALUATION FORM
+    //    (StudentHome.aspx, RegistrationHome.aspx, Result History, etc.)
+    //    NEW UCAM V3: "Course Evaluation -> Evaluation Form" is in the top navbar
     // =========================================================================
-    if (pathname.includes("studenthome.aspx")) {
+    if (!pathname.includes("evaluationform.aspx")) {
       // Clean up runtime credentials & login attempts upon successful login
       await chrome.storage.local.remove(["password"]);
       await chrome.storage.local.set({ loginAttempts: 0 });
 
-      showFloatingBadge("Navigating to Registration...");
-      await appendLog("Successfully logged in! Locating Registration module...");
-      await sleep(1000);
-
-      const links = Array.from(document.querySelectorAll("a.level1.static, a.level1"));
-      const regLink = links.find((el) => el.textContent.trim() === "Registration");
-
-      if (regLink) {
-        await appendLog("Clicking 'Registration' module...");
-        await chrome.storage.local.set({ retryCount: 0 });
-        regLink.click();
-        return;
-      } else {
-        const retries = (storage.retryCount || 0) + 1;
-        if (retries > 4) {
-          const errorMsg = "❌ Registration link not found on Student Home. Your account might have a registration restriction.";
-          await appendLog(errorMsg, true);
-          showFloatingBadge(errorMsg, true);
-          await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg });
-          return;
-        }
-        await appendLog(`Registration link loading (Retry ${retries}/4)...`);
-        await chrome.storage.local.set({ retryCount: retries });
-        setTimeout(runAutomation, 2000);
-        return;
-      }
-    }
-
-    // =========================================================================
-    // 3. REGISTRATION HOME PAGE (RegistrationHome.aspx)
-    // =========================================================================
-    if (pathname.includes("registrationhome.aspx")) {
-      const pageText = document.body.innerText || "";
+      const pageText = document.body ? document.body.innerText || "" : "";
       if (/course\s+evaluation\s+is\s+off/i.test(pageText) || /evaluation\s+is\s+off\s+now/i.test(pageText)) {
         const offMsg = "⚠️ Course evaluation is off now (University evaluation period is inactive).";
         await appendLog(offMsg, true);
         showToastNotification("Course evaluation is off now. The evaluation period is currently inactive.", "Evaluation Off", "warning", 8000);
         await chrome.storage.local.set({ isAutomating: false, currentStatus: offMsg, retryCount: 0, courseProgress: null });
-        await chrome.storage.local.remove(["password"]);
         return;
       }
 
-      showFloatingBadge("Opening Course Evaluation menu...");
-      await appendLog("On Registration module. Locating Course Evaluation menu...");
-      await sleep(1000);
+      showFloatingBadge("Navigating to Course Evaluation...");
+      await appendLog("Locating Course Evaluation Form in navigation bar...");
+      await sleep(700);
 
-      const dropdowns = Array.from(document.querySelectorAll("a.dropdown-toggle"));
-      const courseEvalMenu = dropdowns.find((el) => el.textContent.includes("Course Evaluation"));
+      // 1. Direct UCAM V3 navbar lookup (Evaluation Form link is present in top navbar on all logged-in pages)
+      const directEvalLink =
+        document.querySelector('a[href*="EvaluationForm.aspx" i]') ||
+        Array.from(document.querySelectorAll("a.level2.dynamic, a.level2, ul.dropdown-menu a"))
+          .find((el) => /evaluation\s*form/i.test(el.textContent));
 
+      if (directEvalLink) {
+        await appendLog("Opening 'Evaluation Form'...");
+        await chrome.storage.local.set({ retryCount: 0 });
+        const targetHref = directEvalLink.href;
+        if (targetHref && /^https?:\/\//i.test(targetHref)) {
+          window.location.href = targetHref;
+        } else {
+          directEvalLink.click();
+        }
+        return;
+      }
+
+      // 2. Fallback: Click "Course Evaluation" dropdown toggle to reveal submenu
+      const courseEvalMenu = Array.from(document.querySelectorAll("a.dropdown-toggle, a.level1"))
+        .find((el) => /course\s*evaluation/i.test(el.textContent));
       if (courseEvalMenu) {
         courseEvalMenu.click();
-        await sleep(800);
-
-        const subLinks = Array.from(document.querySelectorAll("a.level2.dynamic, a.level2"));
-        const evalFormLink = subLinks.find((el) => el.textContent.includes("Evaluation Form"));
-
+        await sleep(600);
+        const subLinks = Array.from(document.querySelectorAll("a.level2.dynamic, a.level2, ul.dropdown-menu a"));
+        const evalFormLink =
+          document.querySelector('a[href*="EvaluationForm.aspx" i]') ||
+          subLinks.find((el) => /evaluation\s*form/i.test(el.textContent));
         if (evalFormLink) {
           await appendLog("Clicking 'Evaluation Form' link...");
           await chrome.storage.local.set({ retryCount: 0 });
           evalFormLink.click();
+          return;
+        }
+      }
+
+      // 3. Legacy fallback (older UCAM layouts where Course Evaluation was only inside RegistrationHome.aspx)
+      if (pathname.includes("studenthome.aspx")) {
+        const regLink = Array.from(document.querySelectorAll("a.level1.static, a.level1, a.dropdown-toggle"))
+          .find((el) => el.textContent.trim() === "Registration");
+        if (regLink && regLink.href && regLink.href.toLowerCase().includes("registrationhome.aspx")) {
+          await appendLog("Navigating to 'Registration' module (legacy fallback)...");
+          await chrome.storage.local.set({ retryCount: 0 });
+          window.location.href = regLink.href;
           return;
         }
       }
@@ -977,40 +1321,75 @@ async function runAutomation() {
         await appendLog(errorMsg, true);
         showToastNotification("Course Evaluation menu not found. The evaluation period may be off or closed.", "Evaluation Unavailable", "warning", 8000);
         await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, retryCount: 0 });
-        await chrome.storage.local.remove(["password"]);
         return;
       }
       await appendLog(`Waiting for Course Evaluation menu (Retry ${retries}/4)...`);
       await chrome.storage.local.set({ retryCount: retries });
-      setTimeout(runAutomation, 2000);
+      setTimeout(safeRunAutomation, 1500);
       return;
     }
 
     // =========================================================================
-    // 4. EVALUATION FORM PAGE (EvaluationForm.aspx)
+    // 3. EVALUATION FORM PAGE (EvaluationForm.aspx - UCAM V3 + Legacy Support)
     // =========================================================================
     if (pathname.includes("evaluationform.aspx")) {
+      await chrome.storage.local.remove(["password"]);
+      await chrome.storage.local.set({ loginAttempts: 0 });
+
       showFloatingBadge("Processing Course Evaluation...");
       await appendLog("On Evaluation Form page.");
-      await sleep(1000);
+      await sleep(500);
 
-      // Check status element
+      // Dismiss any leftover V3 "Saved" dialog from a previous action
+      const preexistingDialog = readAndDismissV3Dialog();
+      if (preexistingDialog && !preexistingDialog.isOk && preexistingDialog.body) {
+        await appendLog(`Notice dialog dismissed: ${preexistingDialog.body}`);
+      }
+
+      const targetGrade = storage.targetGrade || "A";
+
+      // Check portal status badge & V3 Evaluation Summary counters
       const statusElem = document.getElementById("ctl00_MainContainer_lblEvaluationStatus");
       const statusText = statusElem ? statusElem.textContent.trim() : "";
-      await appendLog(`Current Portal Status: '${statusText}'`);
+      const summaryStats = getV3SummaryStats();
+      if (summaryStats) {
+        await appendLog(
+          `Portal Summary: Total ${summaryStats.total ?? "?"}, Completed ${summaryStats.completed ?? "?"}, Pending ${summaryStats.pending ?? "?"} (Status: '${statusText || "N/A"}')`
+        );
+      } else {
+        await appendLog(`Current Portal Status: '${statusText}'`);
+      }
 
-      // If status is no longer Pending (e.g. Completed! or Passed)
-      if (statusText && !statusText.toLowerCase().includes("pending")) {
-        const msg = `🎉 Course Evaluation Status is '${statusText}'! All courses are completed!`;
+      // If status is no longer Pending OR V3 Summary reports 0 pending courses
+      const isCompletedByStatus = Boolean(statusText && !statusText.toLowerCase().includes("pending"));
+      const isCompletedBySummary = Boolean(summaryStats && summaryStats.total > 0 && summaryStats.pending === 0);
+
+      if (isCompletedByStatus || isCompletedBySummary) {
+        const finalLabel = statusText || "Completed!";
+        const msg = `🎉 Course Evaluation Status is '${finalLabel}'! All courses are completed!`;
         await appendLog(msg);
-        await chrome.storage.local.set({ isAutomating: false, currentStatus: msg, retryCount: 0 });
-        await chrome.storage.local.remove(["password"]);
-        triggerDualSideCelebration(statusText);
+        const totalDone = summaryStats?.total || (storage.evaluatedCourses || []).length || 1;
+        await chrome.storage.local.set({
+          isAutomating: false,
+          currentStatus: msg,
+          retryCount: 0,
+          courseProgress: {
+            current: totalDone,
+            total: totalDone,
+            courseName: "All courses evaluated!",
+            percent: 100
+          }
+        });
+        triggerDualSideCelebration(finalLabel, targetGrade);
         return;
       }
 
       // Check if Course Evaluation is turned off or closed by University Authority
-      const containerText = (document.getElementById("ctl00_MainContainer") || document.body).innerText || "";
+      const containerText = (
+        document.getElementById("ctl00_MainContainer_pnOnOff") ||
+        document.getElementById("ctl00_MainContainer") ||
+        document.body
+      ).innerText || "";
       const isEvaluationOff =
         /course\s+evaluation\s+is\s+off/i.test(containerText) ||
         /evaluation\s+is\s+off\s+now/i.test(containerText) ||
@@ -1033,7 +1412,6 @@ async function runAutomation() {
           retryCount: 0,
           courseProgress: null
         });
-        await chrome.storage.local.remove(["password"]);
         return;
       }
 
@@ -1046,75 +1424,96 @@ async function runAutomation() {
           await appendLog(errorMsg, true);
           showFloatingBadge(errorMsg, true);
           await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg });
-          await chrome.storage.local.remove(["password"]);
           return;
         }
         await appendLog(`Course dropdown loading (Retry ${retries}/4)...`);
         await chrome.storage.local.set({ retryCount: retries });
-        setTimeout(runAutomation, 2000);
+        setTimeout(safeRunAutomation, 1500);
         return;
       }
 
-      const evaluatedCourses = storage.evaluatedCourses || [];
-      const skippedCourses = storage.skippedCourses || [];
+      const evaluatedCourses = Array.isArray(storage.evaluatedCourses) ? [...storage.evaluatedCourses] : [];
+      const skippedCourses = Array.isArray(storage.skippedCourses) ? [...storage.skippedCourses] : [];
+      const completedMatchers = getCompletedTileMatchers();
+
       const validOptions = Array.from(courseSelect.options).filter(
         (opt) => opt.value !== "0_0" && opt.value !== "0" && opt.text.trim() !== "Select"
       );
+      const pendingOptions = validOptions.filter((opt) => !isOptionCompletedByTile(opt.text, completedMatchers));
 
-      // Pre-cache all detected courses so popup checklist has exact list
-      const detectedCourses = validOptions.map((opt) => ({ id: opt.value, name: opt.text.trim() }));
-      await chrome.storage.local.set({ detectedCourses });
+      // Cache pending courses so popup checklist stays accurate
+      const detectedCourses = pendingOptions.map((opt) => ({ id: opt.value, name: opt.text.trim() }));
+      if (detectedCourses.length > 0) {
+        await chrome.storage.local.set({ detectedCourses });
+      }
 
-      if (validOptions.length === 0) {
+      if (pendingOptions.length === 0) {
+        if (evaluatedCourses.length > 0 || (summaryStats && summaryStats.completed > 0)) {
+          const totalDone = summaryStats?.total || evaluatedCourses.length;
+          const msg = `🎉 All ${totalDone} available courses evaluated!`;
+          await appendLog(msg);
+          await chrome.storage.local.set({
+            isAutomating: false,
+            currentStatus: msg,
+            retryCount: 0,
+            courseProgress: {
+              current: totalDone,
+              total: totalDone,
+              courseName: "All courses evaluated!",
+              percent: 100
+            }
+          });
+          triggerDualSideCelebration(statusText || "Completed!", targetGrade);
+          return;
+        }
+
         const msg = "ℹ️ No registered courses available for evaluation.";
         await appendLog(msg);
         showFloatingBadge("No courses to evaluate.");
         await chrome.storage.local.set({ isAutomating: false, currentStatus: msg, courseProgress: null });
-        await chrome.storage.local.remove(["password"]);
         return;
       }
 
-      // Filter active courses (excluding skipped ones)
-      const activeOptions = validOptions.filter((opt) => !skippedCourses.includes(opt.value));
-      const totalActiveCourses = activeOptions.length;
+      // Filter remaining active courses (excluding skipped and already evaluated in this run)
+      const remainingActive = pendingOptions.filter(
+        (opt) => !skippedCourses.includes(opt.value) && !evaluatedCourses.includes(opt.value)
+      );
 
-      if (totalActiveCourses === 0) {
-        const msg = `ℹ️ All ${validOptions.length} courses were skipped based on your course checklist.`;
+      const completedInRun = evaluatedCourses.length;
+      const totalToEvaluate = completedInRun + remainingActive.length;
+
+      if (totalToEvaluate === 0) {
+        const msg = `ℹ️ All ${pendingOptions.length} courses were skipped based on your course checklist.`;
         await appendLog(msg);
         showToastNotification("All courses were skipped based on your checklist settings.", "All Courses Skipped", "info", 7000);
         await chrome.storage.local.set({ isAutomating: false, currentStatus: msg, courseProgress: null });
-        await chrome.storage.local.remove(["password"]);
         return;
       }
 
-      // Find next unevaluated course among active courses
-      const nextCourseOpt = activeOptions.find((opt) => !evaluatedCourses.includes(opt.value));
-
-      if (!nextCourseOpt) {
-        const evalCount = evaluatedCourses.length;
-        const skipCount = skippedCourses.filter((id) => validOptions.some((opt) => opt.value === id)).length;
+      if (remainingActive.length === 0) {
+        const skipCount = skippedCourses.filter((id) => pendingOptions.some((opt) => opt.value === id)).length;
         const msg = skipCount > 0
-          ? `🎉 Evaluation complete! Evaluated ${evalCount} course(s) (${skipCount} skipped for manual review).`
-          : `🎉 All ${validOptions.length} available courses evaluated! Final check completed.`;
+          ? `🎉 Evaluation complete! Evaluated ${completedInRun} course(s) (${skipCount} skipped for manual review).`
+          : `🎉 All ${totalToEvaluate} selected courses evaluated! Final check completed.`;
         await appendLog(msg);
         const finalProgress = {
-          current: totalActiveCourses,
-          total: totalActiveCourses,
+          current: totalToEvaluate,
+          total: totalToEvaluate,
           courseName: "All selected courses evaluated!",
           percent: 100
         };
-        await chrome.storage.local.set({ isAutomating: false, currentStatus: msg, courseProgress: finalProgress });
-        await chrome.storage.local.remove(["password"]);
-        triggerDualSideCelebration(statusText || "Completed!");
+        await chrome.storage.local.set({ isAutomating: false, currentStatus: msg, retryCount: 0, courseProgress: finalProgress });
+        triggerDualSideCelebration(statusText || "Completed!", targetGrade);
         return;
       }
 
-      const currentCourseNum = evaluatedCourses.length + 1;
+      const nextCourseOpt = remainingActive[0];
+      const currentCourseNum = completedInRun + 1;
       const courseName = nextCourseOpt.text.trim();
-      const progressPercent = Math.round(((currentCourseNum - 1) / totalActiveCourses) * 100);
+      const progressPercent = Math.round((completedInRun / totalToEvaluate) * 100);
       const currentProgress = {
         current: currentCourseNum,
-        total: totalActiveCourses,
+        total: totalToEvaluate,
         courseName: courseName,
         percent: progressPercent
       };
@@ -1122,92 +1521,232 @@ async function runAutomation() {
 
       const courseToSkip = { id: nextCourseOpt.value, name: courseName };
 
-      // If next course is not currently selected, select it
+      // Step 3a: Select course if not currently selected (triggers ASP.NET AJAX UpdatePanel postback)
       if (courseSelect.value !== nextCourseOpt.value) {
-        await appendLog(`Evaluating course (${currentCourseNum}/${totalActiveCourses}): ${courseName}...`);
+        await appendLog(`Selecting course (${currentCourseNum}/${totalToEvaluate}): ${courseName}...`);
         showFloatingBadge(`Selecting: ${courseName}`, false, currentProgress, courseToSkip);
+
+        const prevPostbackId = lastPostbackId;
         courseSelect.value = nextCourseOpt.value;
         courseSelect.dispatchEvent(new Event("change", { bubbles: true }));
-        return;
+
+        const selectWait = await waitForAjaxPostback({
+          prevPostbackId,
+          timeoutMs: 12000,
+          abortCourseId: nextCourseOpt.value,
+          predicate: () => {
+            const sel = document.getElementById("ctl00_MainContainer_ddlAcaCalSection");
+            return Boolean(sel && sel.value === nextCourseOpt.value && getQuestionRadioGroups().length > 0);
+          }
+        });
+
+        if (selectWait.stopped) {
+          removeFloatingBadge();
+          return;
+        }
+        if (selectWait.skipped) {
+          skipRequestedCourseId = null;
+          setTimeout(safeRunAutomation, 400);
+          return;
+        }
+
+        // Re-check dropdown after UpdatePanel refresh
+        const refreshedSelect = document.getElementById("ctl00_MainContainer_ddlAcaCalSection");
+        if (!refreshedSelect || refreshedSelect.value !== nextCourseOpt.value) {
+          const retries = (storage.retryCount || 0) + 1;
+          if (retries > 4) {
+            const errorMsg = `❌ Could not load evaluation form for course: ${courseName}.`;
+            await appendLog(errorMsg, true);
+            showToastNotification(errorMsg.replace(/^❌\s*/, ""), "Course Load Failed", "error", 7000);
+            await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, retryCount: 0 });
+            return;
+          }
+          await appendLog(`Waiting for course form to load (Retry ${retries}/4)...`);
+          await chrome.storage.local.set({ retryCount: retries });
+          setTimeout(safeRunAutomation, 1200);
+          return;
+        }
       }
 
-      // If next course IS currently selected, check for questions table
-      const radios = Array.from(document.querySelectorAll("input[type='radio'][value='5']"));
+      // Step 3b: Locate question radio groups (supports V3 pill-options for Theory, Lab, and Business)
+      const radioGroups = getQuestionRadioGroups();
 
-      if (radios.length === 0) {
+      if (radioGroups.length === 0) {
         const retries = (storage.retryCount || 0) + 1;
         if (retries > 5) {
           const errorMsg = `❌ Questions table failed to load for course: ${courseName}.`;
           await appendLog(errorMsg, true);
           showFloatingBadge(errorMsg, true);
           await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg });
-          await chrome.storage.local.remove(["password"]);
           return;
         }
         await appendLog(`Waiting for question table to load from server (Retry ${retries}/5)...`);
         await chrome.storage.local.set({ retryCount: retries });
-        setTimeout(runAutomation, 2000);
+        setTimeout(safeRunAutomation, 1500);
         return;
       }
 
-      // Reset retry count on question table success
+      // Reset retry count once question table is loaded
       await chrome.storage.local.set({ retryCount: 0 });
 
       // 1. Select Expected Grade
       const gradeSelect = document.getElementById("ctl00_MainContainer_ddlExpectedGrade");
-      const targetGrade = storage.targetGrade || "A";
       if (gradeSelect) {
-        await appendLog(`Setting Expected Grade: '${targetGrade}'`);
-        gradeSelect.value = targetGrade;
+        const hasTargetOption = Array.from(gradeSelect.options).some((opt) => opt.value === targetGrade);
+        const chosenGrade = hasTargetOption ? targetGrade : "A";
+        await appendLog(`Setting Expected Grade: '${chosenGrade}'`);
+        gradeSelect.value = chosenGrade;
         gradeSelect.dispatchEvent(new Event("change", { bubbles: true }));
-        await sleep(600);
+        await sleep(300);
       }
 
-      // 2. Answer all questions with 'Strongly Agree' (value 5)
-      await appendLog(`Evaluating course (${currentCourseNum}/${totalActiveCourses}): ${courseName} - Answering ${radios.length} questions...`);
-      showFloatingBadge(`Filling ${radios.length} questions...`, false, currentProgress, courseToSkip);
+      // 2. Answer all inquiry groups with '5 - Strongly Agree' (or highest available option)
+      await appendLog(`Evaluating course (${currentCourseNum}/${totalToEvaluate}): ${courseName} - Answering ${radioGroups.length} questions...`);
+      showFloatingBadge(`Filling ${radioGroups.length} questions...`, false, currentProgress, courseToSkip);
 
-      for (let i = 0; i < radios.length; i++) {
-        const radio = radios[i];
-        radio.scrollIntoView({ behavior: "smooth", block: "center" });
-        radio.click();
-        await sleep(150);
+      for (let i = 0; i < radioGroups.length; i++) {
+        // Respect mid-course Stop or Skip immediately
+        if (skipRequestedCourseId === nextCourseOpt.value) {
+          skipRequestedCourseId = null;
+          setTimeout(safeRunAutomation, 400);
+          return;
+        }
+        const liveState = await chrome.storage.local.get(["isAutomating"]);
+        if (!liveState.isAutomating) {
+          removeFloatingBadge();
+          return;
+        }
+
+        const preferredRadio = pickPreferredRadio(radioGroups[i]);
+        selectRadioOption(preferredRadio);
+        await sleep(90);
       }
 
-      await appendLog(`All questions answered for (${currentCourseNum}/${totalActiveCourses}): ${courseName}. Preparing to save...`);
-      await sleep(800);
-
-      // 3. Mark course as evaluated in storage BEFORE submit
-      evaluatedCourses.push(nextCourseOpt.value);
-      const postSubmitPercent = Math.round((evaluatedCourses.length / totalActiveCourses) * 100);
-      const updatedProgress = {
-        current: currentCourseNum,
-        total: totalActiveCourses,
-        courseName: courseName,
-        percent: postSubmitPercent
-      };
-      await chrome.storage.local.set({ evaluatedCourses: evaluatedCourses, courseProgress: updatedProgress });
-
-      // 4. Locate and click Save button
-      const saveBtn =
-        document.getElementById("ctl00_MainContainer_btnTheorySubmit") ||
-        document.getElementById("ctl00_MainContainer_btnTheoryTop") ||
-        document.querySelector("input[type='submit'][value='Save']");
-
-      if (saveBtn) {
-        await appendLog(`Saving evaluation for (${currentCourseNum}/${totalActiveCourses}): '${courseName}'...`);
-        showFloatingBadge(`Saving: ${courseName}...`, false, updatedProgress);
-        saveBtn.scrollIntoView({ behavior: "smooth", block: "center" });
-        await sleep(500);
-        saveBtn.click();
+      // Final Stop/Skip check right before submitting
+      if (skipRequestedCourseId === nextCourseOpt.value) {
+        skipRequestedCourseId = null;
+        setTimeout(safeRunAutomation, 400);
         return;
-      } else {
+      }
+      const preSaveState = await chrome.storage.local.get(["isAutomating"]);
+      if (!preSaveState.isAutomating) {
+        removeFloatingBadge();
+        return;
+      }
+
+      // Re-verify Expected Grade didn't reset
+      const liveGradeSelect = document.getElementById("ctl00_MainContainer_ddlExpectedGrade");
+      if (liveGradeSelect && (liveGradeSelect.value === "0" || !liveGradeSelect.value)) {
+        const fallbackGrade = Array.from(liveGradeSelect.options).some((opt) => opt.value === targetGrade)
+          ? targetGrade
+          : "A";
+        liveGradeSelect.value = fallbackGrade;
+        liveGradeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+
+      await appendLog(`All ${radioGroups.length} questions answered for (${currentCourseNum}/${totalToEvaluate}): ${courseName}. Preparing to save...`);
+      await sleep(450);
+
+      // 3. Locate visible Save button (Theory, Lab, or Business)
+      const saveBtn = findSaveButton();
+      if (!saveBtn) {
         const errorMsg = "❌ Could not locate 'Save' button on Evaluation Form.";
         await appendLog(errorMsg, true);
         showFloatingBadge(errorMsg, true);
         await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg });
-        await chrome.storage.local.remove(["password"]);
+        return;
       }
+
+      // 4. Optimistically persist progress BEFORE click (handles full-page reload cleanly; rolled back on AJAX error)
+      const updatedEvaluated = [...evaluatedCourses, nextCourseOpt.value];
+      const postSubmitPercent = Math.round((updatedEvaluated.length / totalToEvaluate) * 100);
+      const updatedProgress = {
+        current: currentCourseNum,
+        total: totalToEvaluate,
+        courseName: courseName,
+        percent: postSubmitPercent
+      };
+      await chrome.storage.local.set({ evaluatedCourses: updatedEvaluated, courseProgress: updatedProgress });
+
+      // 5. Click Save and await ASP.NET AJAX UpdatePanel + V3 Dialog response
+      await appendLog(`Saving evaluation for (${currentCourseNum}/${totalToEvaluate}): '${courseName}'...`);
+      showFloatingBadge(`Saving: ${courseName}...`, false, updatedProgress);
+
+      try {
+        saveBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+      } catch (e) {}
+      await sleep(350);
+
+      lastPageAlertMessage = null;
+      const prevSavePostbackId = lastPostbackId;
+      saveBtn.click();
+
+      const saveWait = await waitForAjaxPostback({
+        prevPostbackId: prevSavePostbackId,
+        timeoutMs: 15000,
+        predicate: () => {
+          const ov = document.getElementById("evMsgOverlay");
+          return Boolean((ov && ov.classList.contains("open")) || getVisibleToastrError());
+        }
+      });
+
+      if (saveWait.stopped) {
+        removeFloatingBadge();
+        return;
+      }
+
+      // Handle V3 EvShowMessage dialog (Saved vs Notice/Alert)
+      const dialogRes = readAndDismissV3Dialog();
+      if (dialogRes) {
+        const msgCombined = `${dialogRes.title} ${dialogRes.body}`.trim();
+        const looksSuccessful = dialogRes.isOk || /saved|success|submitted|completed|already/i.test(msgCombined);
+        if (!looksSuccessful) {
+          // Roll back optimistic progress so the user knows this course did NOT save
+          await chrome.storage.local.set({
+            evaluatedCourses: evaluatedCourses,
+            isAutomating: false,
+            currentStatus: `❌ Save failed for ${courseName}: ${dialogRes.body || dialogRes.title}`
+          });
+          await appendLog(`❌ Portal rejected save for '${courseName}': ${dialogRes.body || dialogRes.title}`, true);
+          showToastNotification(
+            dialogRes.body || `Could not save evaluation for ${courseName}.`,
+            dialogRes.title || "Save Failed",
+            "error",
+            8000
+          );
+          return;
+        }
+        await appendLog(`✅ Saved '${courseName}'${dialogRes.body ? ` — ${dialogRes.body}` : ""}`);
+      }
+
+      // Check Toastr error notification
+      const toastrErr = getVisibleToastrError();
+      if (toastrErr) {
+        await chrome.storage.local.set({
+          evaluatedCourses: evaluatedCourses,
+          isAutomating: false,
+          currentStatus: `❌ Save failed for ${courseName}: ${toastrErr}`
+        });
+        await appendLog(`❌ Portal error for '${courseName}': ${toastrErr}`, true);
+        showToastNotification(toastrErr, "Save Error", "error", 8000);
+        return;
+      }
+
+      // Check ASP.NET AJAX transport error
+      if (saveWait.error) {
+        await chrome.storage.local.set({
+          evaluatedCourses: evaluatedCourses,
+          isAutomating: false,
+          currentStatus: `❌ Server error while saving ${courseName}: ${saveWait.error}`
+        });
+        await appendLog(`❌ ASP.NET AJAX error: ${saveWait.error}`, true);
+        showToastNotification(saveWait.error, "Server Error", "error", 8000);
+        return;
+      }
+
+      // Continue seamlessly to the next course without needing a full page reload
+      setTimeout(safeRunAutomation, 600);
+      return;
     }
   } catch (err) {
     const errorMsg = `❌ Unexpected Error: ${err.message || err}`;
@@ -1241,20 +1780,15 @@ async function safeRunAutomation() {
 // React to direct messages from background or popup
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.action === "TRIGGER_AUTOMATION") {
+    skipRequestedCourseId = null;
     safeRunAutomation();
     sendResponse({ status: "ok" });
   } else if (msg && msg.action === "GET_COURSES") {
-    const courseSelect = document.getElementById("ctl00_MainContainer_ddlAcaCalSection");
-    if (courseSelect) {
-      const validOptions = Array.from(courseSelect.options).filter(
-        (opt) => opt.value !== "0_0" && opt.value !== "0" && opt.text.trim() !== "Select"
-      );
-      const courses = validOptions.map((opt) => ({ id: opt.value, name: opt.text.trim() }));
+    const courses = getPendingCoursesFromPage();
+    if (courses.length > 0) {
       chrome.storage.local.set({ detectedCourses: courses });
-      sendResponse({ courses });
-      return;
     }
-    sendResponse({ courses: [] });
+    sendResponse({ courses });
   }
 });
 
@@ -1263,9 +1797,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local") {
     if (changes.isAutomating) {
       if (changes.isAutomating.newValue === true) {
+        skipRequestedCourseId = null;
         removeQuickActionButton();
         safeRunAutomation();
       } else if (changes.isAutomating.newValue === false) {
+        skipRequestedCourseId = null;
         removeFloatingBadge();
         renderQuickActionButton();
       }
@@ -1275,16 +1811,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Automatically trigger on page load
 function initPage() {
-  // Pre-cache courses if student is currently on Evaluation Form
-  const courseSelect = document.getElementById("ctl00_MainContainer_ddlAcaCalSection");
-  if (courseSelect) {
-    const validOptions = Array.from(courseSelect.options).filter(
-      (opt) => opt.value !== "0_0" && opt.value !== "0" && opt.text.trim() !== "Select"
-    );
-    if (validOptions.length > 0) {
-      const detected = validOptions.map((opt) => ({ id: opt.value, name: opt.text.trim() }));
-      chrome.storage.local.set({ detectedCourses: detected });
-    }
+  // Pre-cache pending courses if student is currently on Evaluation Form
+  const detected = getPendingCoursesFromPage();
+  if (detected.length > 0) {
+    chrome.storage.local.set({ detectedCourses: detected });
   }
 
   chrome.storage.local.get(["isAutomating"], (data) => {

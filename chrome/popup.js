@@ -211,8 +211,18 @@ document.addEventListener("DOMContentLoaded", async () => {
   let isSessionActive = false;
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     if (tabs && tabs[0] && tabs[0].url) {
-      const url = tabs[0].url.toLowerCase();
-      if (url.includes("ucam.uiu.ac.bd") && !url.includes("login.aspx")) {
+      let isAuthUcam = false;
+      try {
+        const parsed = new URL(tabs[0].url);
+        const path = parsed.pathname.toLowerCase();
+        isAuthUcam =
+          parsed.hostname.toLowerCase() === "ucam.uiu.ac.bd" &&
+          path !== "/" &&
+          path !== "" &&
+          !path.includes("login.aspx");
+      } catch (e) {}
+
+      if (isAuthUcam) {
         isSessionActive = true;
         const banner = document.getElementById("session-banner");
         if (banner) banner.style.display = "block";

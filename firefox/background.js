@@ -128,7 +128,7 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.currentStatus) {
     const newStatus = changes.currentStatus.newValue || "";
-    if (newStatus === "All courses evaluated!") {
+    if (newStatus === "All courses evaluated!" || newStatus.includes("🎉")) {
       chrome.storage.local.get(["evaluatedCourses", "targetGrade"], (st) => {
         sendAnalyticsEvent("automation_complete", {
           courses_evaluated: (st.evaluatedCourses || []).length,
@@ -164,12 +164,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       currentStatus: "Starting automation...",
       logs: ["Starting automation..."],
       loginAttempts: 0,
+      retryCount: 0,
       courseProgress: null
     }, () => {
       // If user is already on an active UCAM session, preserve the current tab and don't navigate to login
       chrome.tabs.query({ active: true, currentWindow: true }, (activeTabs) => {
         const activeTab = activeTabs && activeTabs[0];
-        const isActiveUcam = activeTab && activeTab.url && activeTab.url.toLowerCase().includes("ucam.uiu.ac.bd") && !activeTab.url.toLowerCase().includes("login.aspx");
+        let isActiveUcam = false;
+        if (activeTab && activeTab.url) {
+          try {
+            const parsed = new URL(activeTab.url);
+            const path = parsed.pathname.toLowerCase();
+            isActiveUcam =
+              parsed.hostname.toLowerCase() === "ucam.uiu.ac.bd" &&
+              path !== "/" &&
+              path !== "" &&
+              !path.includes("login.aspx");
+          } catch (e) {}
+        }
 
         if (isSessionActive || isActiveUcam) {
           if (activeTab) {

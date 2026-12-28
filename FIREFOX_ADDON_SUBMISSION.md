@@ -24,7 +24,7 @@ The previous two validation errors have been completely resolved:
 
 Use the dedicated Firefox package located in your project folder:
 ```text
-UIU-UCAM-Evaluation-Automator-Firefox-v1.0.2.zip
+UIU-UCAM-Evaluation-Automator-Firefox-v1.1.0.zip
 ```
 
 ---
@@ -98,7 +98,7 @@ https://github.com/iRfANhAiDeRABiR/UIU-Course-Evaluation-Tool
 2. **Distribution Option**:
    - Select **"On this site (recommended)"** so students can install it directly from the Firefox Add-ons marketplace.
 3. **Upload Version**:
-   - Upload `UIU-UCAM-Evaluation-Automator-Firefox-v1.0.2.zip`.
+   - Upload `UIU-UCAM-Evaluation-Automator-Firefox-v1.1.0.zip`.
    - The Mozilla automated validator will run and show **"Validation passed with 0 errors"**.
 4. **Source Code Inquiry**:
    - Mozilla asks: *"Do your source files need to be compiled, minified, or built?"*
