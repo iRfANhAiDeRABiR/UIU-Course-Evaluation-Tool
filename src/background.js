@@ -185,9 +185,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         if (isSessionActive || isActiveUcam) {
           if (activeTab) {
-            chrome.tabs.sendMessage(activeTab.id, { action: "TRIGGER_AUTOMATION" }, () => {
-              if (chrome.runtime.lastError) {
-                // Content script will also trigger via chrome.storage.onChanged
+            chrome.tabs.sendMessage(activeTab.id, { action: "TRIGGER_AUTOMATION" }, (resp) => {
+              if (chrome.runtime.lastError || !resp || resp.status !== "ok") {
+                // Content script is missing or invalidated (e.g. tab was open before extension reload/install).
+                // Reload the active UCAM tab so Chrome injects the fresh content script, which auto-resumes via storage.
+                chrome.storage.local.set({
+                  currentStatus: "Refreshing UCAM tab to connect extension...",
+                  logs: [
+                    "Starting automation...",
+                    "Refreshing UCAM tab to connect extension..."
+                  ]
+                }, () => {
+                  chrome.tabs.reload(activeTab.id);
+                });
               }
             });
           }

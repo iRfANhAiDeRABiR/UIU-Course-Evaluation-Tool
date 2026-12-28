@@ -492,15 +492,34 @@ document.addEventListener("DOMContentLoaded", async () => {
       const title = document.getElementById("current-course-title");
       const barFill = document.getElementById("progress-bar-fill");
       const percent = document.getElementById("progress-percent");
+      const hasRemaining = typeof progress.remaining === "number" && progress.remaining > 0;
 
-      if (counter) counter.textContent = `All ${progress.total} Evaluated`;
-      if (title) title.textContent = "All courses evaluated successfully!";
+      if (counter) {
+        counter.textContent = hasRemaining
+          ? `${progress.total} Selected Done`
+          : `All ${progress.total} Evaluated`;
+      }
+      if (title) {
+        title.textContent = hasRemaining
+          ? (progress.courseName || `${progress.total} evaluated (${progress.remaining} left)`)
+          : "All courses evaluated successfully!";
+      }
       if (barFill) barFill.style.width = "100%";
-      if (percent) percent.textContent = "100% Completed";
+      if (percent) {
+        percent.textContent = hasRemaining
+          ? `${progress.remaining} left for manual review`
+          : "100% Completed";
+      }
       if (badge) {
-        badge.textContent = "Completed";
-        badge.style.background = "#ecfdf5";
-        badge.style.color = "#047857";
+        if (hasRemaining) {
+          badge.textContent = `${progress.remaining} Pending`;
+          badge.style.background = "#fffbeb";
+          badge.style.color = "#b45309";
+        } else {
+          badge.textContent = "Completed";
+          badge.style.background = "#ecfdf5";
+          badge.style.color = "#047857";
+        }
       }
     } else {
       card.style.display = "none";

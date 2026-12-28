@@ -528,7 +528,7 @@ function showToastNotification(message, title = "Notification", type = "error", 
 }
 
 // Full-screen Dual-Side Confetti Cannons Celebration Engine
-function triggerDualSideCelebration(statusText = "Completed!", targetGrade = "A") {
+function triggerDualSideCelebration(statusText = "Completed!", targetGrade = "A", summary = {}) {
   removeFloatingBadge();
 
   // Create full-screen celebration canvas
@@ -540,7 +540,7 @@ function triggerDualSideCelebration(statusText = "Completed!", targetGrade = "A"
   const ctx = canvas.getContext ? canvas.getContext("2d") : null;
   if (!ctx) {
     canvas.remove();
-    showCelebrationModal(statusText, targetGrade);
+    showCelebrationModal(statusText, targetGrade, summary);
     return;
   }
   canvas.width = window.innerWidth;
@@ -660,13 +660,29 @@ function triggerDualSideCelebration(statusText = "Completed!", targetGrade = "A"
   requestAnimationFrame(render);
 
   // Show congratulatory celebration modal
-  showCelebrationModal(statusText, targetGrade);
+  showCelebrationModal(statusText, targetGrade, summary);
 }
 
 // Celebration Modal Popup Dialog
-function showCelebrationModal(statusText, targetGrade = "A") {
+function showCelebrationModal(statusText, targetGrade = "A", summary = {}) {
   const existing = document.getElementById("ucam-celebration-modal");
   if (existing) existing.remove();
+
+  const remainingCount = typeof summary.remainingCount === "number" ? summary.remainingCount : 0;
+  const evaluatedCount = typeof summary.evaluatedCount === "number" ? summary.evaluatedCount : 0;
+  const hasRemaining = remainingCount > 0;
+  const gradeLabel = targetGrade || "A";
+
+  // Ensure keyframes exist once
+  if (!document.getElementById("ucam-celebration-styles")) {
+    const style = document.createElement("style");
+    style.id = "ucam-celebration-styles";
+    style.textContent = `
+      @keyframes ucamFadeIn { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes ucamPopIn { from { transform: scale(0.9) translateY(8px); opacity: 0; } to { transform: scale(1) translateY(0); opacity: 1; } }
+    `;
+    document.head.appendChild(style);
+  }
 
   const modal = document.createElement("div");
   modal.id = "ucam-celebration-modal";
@@ -676,99 +692,218 @@ function showCelebrationModal(statusText, targetGrade = "A") {
     left: 0;
     width: 100vw;
     height: 100vh;
-    background: rgba(15, 23, 42, 0.55);
-    backdrop-filter: blur(6px);
+    background: rgba(15, 23, 42, 0.52);
+    backdrop-filter: blur(8px);
     display: flex;
     align-items: center;
     justify-content: center;
     z-index: 9999998;
-    animation: ucamFadeIn 0.3s ease;
+    animation: ucamFadeIn 0.25s ease;
   `;
 
-  modal.innerHTML = `
-    <div style="
-      background: #ffffff;
-      border-radius: 22px;
-      padding: 32px 36px;
-      max-width: 440px;
-      width: 90%;
-      text-align: center;
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      animation: ucamPopIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-      border: 1px solid rgba(255, 106, 0, 0.2);
-    ">
-      <div style="font-size: 56px; margin-bottom: 12px; animation: ucamBounce 1.2s infinite alternate;">🎉</div>
-      <h2 style="color: #0f172a; margin: 0 0 8px 0; font-size: 23px; font-weight: 800; letter-spacing: -0.3px;">Evaluation Completed!</h2>
-      <p style="color: #475569; font-size: 14px; margin: 0 0 16px 0; line-height: 1.55;">
-        All your courses have been evaluated successfully with <strong>Grade <span id="ucam-celebration-grade-val">A</span></strong> and <strong>Strongly Agree</strong> ratings!
-      </p>
-      <div style="
-        background: #f0fdf4;
-        border: 1.5px solid #86efac;
-        border-radius: 12px;
-        padding: 10px 14px;
-        margin-bottom: 22px;
-        font-size: 13.5px;
-        color: #15803d;
-        font-weight: 700;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      ">
-        <span>Status:</span> <span id="ucam-celebration-status-val"></span> <span>✅</span>
-      </div>
-      <div>
-        <button id="ucam-close-modal-btn" style="
-          background: linear-gradient(135deg, #ff6a00 0%, #ff4500 100%);
-          color: white;
-          border: none;
-          border-radius: 12px;
-          padding: 12px 32px;
-          font-size: 14px;
-          font-weight: 700;
-          cursor: pointer;
-          box-shadow: 0 6px 18px rgba(255, 106, 0, 0.4);
-          transition: all 0.2s ease;
-        ">
-          Awesome, Close! ✨
-        </button>
-      </div>
-      <div style="margin-top: 16px; font-size: 11.5px; color: #94a3b8; border-top: 1px solid #f1f5f9; padding-top: 10px;">
-        ⚡ Developed by <strong>iabir2230474</strong>
-      </div>
-    </div>
-    <style>
-      @keyframes ucamFadeIn { from { opacity: 0; } to { opacity: 1; } }
-      @keyframes ucamPopIn { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-      @keyframes ucamBounce { from { transform: translateY(0); } to { transform: translateY(-8px); } }
-    </style>
+  const card = document.createElement("div");
+  card.style.cssText = `
+    background: #ffffff;
+    border-radius: 22px;
+    padding: 28px 30px 22px 30px;
+    max-width: 410px;
+    width: 90%;
+    text-align: center;
+    box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.34), 0 0 0 1px rgba(15, 23, 42, 0.06);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    animation: ucamPopIn 0.32s cubic-bezier(0.16, 1, 0.3, 1);
   `;
 
+  // Modern Icon Squircle
+  const iconBox = document.createElement("div");
+  iconBox.style.cssText = `
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    margin: 0 auto 14px auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: ${hasRemaining ? "linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%)" : "linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)"};
+    border: 1px solid ${hasRemaining ? "rgba(245, 158, 11, 0.28)" : "rgba(16, 185, 129, 0.28)"};
+    color: ${hasRemaining ? "#d97706" : "#059669"};
+  `;
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const iconSvg = document.createElementNS(svgNS, "svg");
+  iconSvg.setAttribute("width", "28");
+  iconSvg.setAttribute("height", "28");
+  iconSvg.setAttribute("viewBox", "0 0 24 24");
+  iconSvg.setAttribute("fill", "none");
+  iconSvg.setAttribute("stroke", "currentColor");
+  iconSvg.setAttribute("stroke-width", "2.3");
+  iconSvg.setAttribute("stroke-linecap", "round");
+  iconSvg.setAttribute("stroke-linejoin", "round");
+  if (hasRemaining) {
+    const p1 = document.createElementNS(svgNS, "path");
+    p1.setAttribute("d", "M9 11l3 3L22 4");
+    const p2 = document.createElementNS(svgNS, "path");
+    p2.setAttribute("d", "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11");
+    iconSvg.appendChild(p1);
+    iconSvg.appendChild(p2);
+  } else {
+    const c1 = document.createElementNS(svgNS, "circle");
+    c1.setAttribute("cx", "12");
+    c1.setAttribute("cy", "12");
+    c1.setAttribute("r", "10");
+    const p1 = document.createElementNS(svgNS, "path");
+    p1.setAttribute("d", "M9 12l2 2 4-4");
+    iconSvg.appendChild(c1);
+    iconSvg.appendChild(p1);
+  }
+  iconBox.appendChild(iconSvg);
+
+  // Heading
+  const heading = document.createElement("h2");
+  heading.style.cssText = "color: #0f172a; margin: 0 0 8px 0; font-size: 20px; font-weight: 800; letter-spacing: -0.025em;";
+  heading.textContent = hasRemaining ? "Selected Courses Completed!" : "Evaluation Completed!";
+
+  // Body description
+  const bodyP = document.createElement("p");
+  bodyP.style.cssText = "color: #475569; font-size: 13.5px; margin: 0 0 14px 0; line-height: 1.55;";
+
+  const strongGrade = document.createElement("strong");
+  strongGrade.style.color = "#0f172a";
+  strongGrade.appendChild(document.createTextNode("Grade "));
+  const gradeSpan = document.createElement("span");
+  gradeSpan.id = "ucam-celebration-grade-val";
+  gradeSpan.textContent = gradeLabel;
+  strongGrade.appendChild(gradeSpan);
+
+  const strongRating = document.createElement("strong");
+  strongRating.style.color = "#0f172a";
+  strongRating.textContent = "Strongly Agree";
+
+  if (hasRemaining) {
+    const evalWord = evaluatedCount === 1 ? "1 selected course" : `${evaluatedCount} selected courses`;
+    bodyP.appendChild(document.createTextNode(`Evaluated ${evalWord} with `));
+    bodyP.appendChild(strongGrade);
+    bodyP.appendChild(document.createTextNode(" and "));
+    bodyP.appendChild(strongRating);
+    bodyP.appendChild(document.createTextNode(" ratings."));
+  } else {
+    bodyP.appendChild(document.createTextNode("All your courses have been evaluated successfully with "));
+    bodyP.appendChild(strongGrade);
+    bodyP.appendChild(document.createTextNode(" and "));
+    bodyP.appendChild(strongRating);
+    bodyP.appendChild(document.createTextNode(" ratings!"));
+  }
+
+  // Remaining courses note (only shown when courses are still left)
+  let remainingNote = null;
+  if (hasRemaining) {
+    remainingNote = document.createElement("div");
+    remainingNote.style.cssText = `
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-radius: 11px;
+      padding: 9px 12px;
+      margin-bottom: 14px;
+      font-size: 12.5px;
+      color: #92400e;
+      font-weight: 600;
+      line-height: 1.4;
+    `;
+    const leftLabel = remainingCount === 1 ? "1 course is still left" : `${remainingCount} courses are still left`;
+    remainingNote.textContent = `${leftLabel} for manual evaluation.`;
+  }
+
+  // Status Pill
+  const statusPill = document.createElement("div");
+  statusPill.style.cssText = `
+    background: ${hasRemaining ? "#fffbeb" : "#ecfdf5"};
+    border: 1px solid ${hasRemaining ? "#fcd34d" : "#a7f3d0"};
+    border-radius: 999px;
+    padding: 6px 14px;
+    margin-bottom: 20px;
+    font-size: 12.5px;
+    color: ${hasRemaining ? "#b45309" : "#047857"};
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  `;
+
+  const statusDot = document.createElement("span");
+  statusDot.style.cssText = `
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: ${hasRemaining ? "#f59e0b" : "#10b981"};
+    display: inline-block;
+  `;
+
+  const statusPrefix = document.createElement("span");
+  statusPrefix.textContent = "Status:";
+
+  const statusVal = document.createElement("span");
+  statusVal.id = "ucam-celebration-status-val";
+  statusVal.textContent = hasRemaining
+    ? `${remainingCount} Pending`
+    : (statusText && !statusText.toLowerCase().includes("pending") ? statusText : "Completed");
+
+  statusPill.appendChild(statusDot);
+  statusPill.appendChild(statusPrefix);
+  statusPill.appendChild(statusVal);
+
+  // Close Button
+  const btnWrap = document.createElement("div");
+  const closeBtn = document.createElement("button");
+  closeBtn.id = "ucam-close-modal-btn";
+  closeBtn.type = "button";
+  closeBtn.textContent = hasRemaining ? "Done, Close" : "Awesome, Close";
+  closeBtn.style.cssText = `
+    background: linear-gradient(135deg, #ff6b00 0%, #f43f5e 100%);
+    color: #ffffff;
+    border: none;
+    border-radius: 12px;
+    padding: 11px 30px;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 8px 18px -4px rgba(244, 63, 94, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    transition: transform 0.18s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  `;
+  closeBtn.addEventListener("click", () => modal.remove());
+  closeBtn.addEventListener("mouseenter", () => {
+    closeBtn.style.transform = "translateY(-1.5px)";
+    closeBtn.style.filter = "brightness(1.04)";
+    closeBtn.style.boxShadow = "0 12px 22px -5px rgba(244, 63, 94, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.34)";
+  });
+  closeBtn.addEventListener("mouseleave", () => {
+    closeBtn.style.transform = "translateY(0)";
+    closeBtn.style.filter = "none";
+    closeBtn.style.boxShadow = "0 8px 18px -4px rgba(244, 63, 94, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28)";
+  });
+  btnWrap.appendChild(closeBtn);
+
+  // Footer
+  const footer = document.createElement("div");
+  footer.style.cssText = "margin-top: 16px; font-size: 11px; color: #94a3b8; border-top: 1px solid #f1f5f9; padding-top: 10px;";
+  footer.appendChild(document.createTextNode("Developed by "));
+  const devStrong = document.createElement("strong");
+  devStrong.style.color = "#64748b";
+  devStrong.textContent = "iabir2230474";
+  footer.appendChild(devStrong);
+
+  card.appendChild(iconBox);
+  card.appendChild(heading);
+  card.appendChild(bodyP);
+  if (remainingNote) card.appendChild(remainingNote);
+  card.appendChild(statusPill);
+  card.appendChild(btnWrap);
+  card.appendChild(footer);
+
+  modal.appendChild(card);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.remove();
+  });
   document.body.appendChild(modal);
-
-  const gradeVal = modal.querySelector("#ucam-celebration-grade-val");
-  if (gradeVal) {
-    gradeVal.textContent = targetGrade || "A";
-  }
-
-  const statusVal = modal.querySelector("#ucam-celebration-status-val");
-  if (statusVal) {
-    statusVal.textContent = statusText || "Completed!";
-  }
-
-  const closeBtn = document.getElementById("ucam-close-modal-btn");
-  if (closeBtn) {
-    closeBtn.addEventListener("click", () => modal.remove());
-    closeBtn.addEventListener("mouseenter", () => {
-      closeBtn.style.transform = "translateY(-2px)";
-      closeBtn.style.boxShadow = "0 8px 22px rgba(255, 106, 0, 0.5)";
-    });
-    closeBtn.addEventListener("mouseleave", () => {
-      closeBtn.style.transform = "translateY(0)";
-      closeBtn.style.boxShadow = "0 6px 18px rgba(255, 106, 0, 0.4)";
-    });
-  }
 }
 
 // =========================================================================
@@ -1518,18 +1653,26 @@ async function runAutomation() {
 
       if (remainingActive.length === 0) {
         const skipCount = skippedCourses.filter((id) => pendingOptions.some((opt) => opt.value === id)).length;
-        const msg = skipCount > 0
-          ? `🎉 Evaluation complete! Evaluated ${completedInRun} course(s) (${skipCount} skipped for manual review).`
-          : `🎉 All ${totalToEvaluate} selected courses evaluated! Final check completed.`;
+        const summaryPending = summaryStats && typeof summaryStats.pending === "number" ? summaryStats.pending : 0;
+        const remainingCount = Math.max(skipCount, summaryPending);
+        const msg = remainingCount > 0
+          ? `🎉 Evaluated ${completedInRun} selected course(s) (${remainingCount} left for manual review).`
+          : `🎉 All ${totalToEvaluate} courses evaluated! Final check completed.`;
         await appendLog(msg);
         const finalProgress = {
           current: totalToEvaluate,
           total: totalToEvaluate,
-          courseName: "All selected courses evaluated!",
+          remaining: remainingCount,
+          courseName: remainingCount > 0
+            ? `${completedInRun} ${completedInRun === 1 ? "course" : "courses"} evaluated (${remainingCount} left)`
+            : "All courses evaluated successfully!",
           percent: 100
         };
         await chrome.storage.local.set({ isAutomating: false, currentStatus: msg, retryCount: 0, courseProgress: finalProgress });
-        triggerDualSideCelebration(statusText || "Completed!", targetGrade);
+        triggerDualSideCelebration(statusText || "Completed!", targetGrade, {
+          evaluatedCount: completedInRun,
+          remainingCount
+        });
         return;
       }
 
