@@ -12,53 +12,85 @@
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <div class="card">
-    <!-- Header -->
-    <div class="header">
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="header">
       <div class="logo-area">
-        <div class="badge-icon">⚡</div>
-        <div>
-          <h2>UCAM Automator</h2>
+        <div class="badge-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="currentColor" fill-opacity="0.18"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h2>UCAM Automator</h2>
+            <span class="version-chip">v1.1.0</span>
+          </div>
           <p class="subtitle">UIU Course Evaluation</p>
         </div>
       </div>
       <span id="status-indicator" class="status idle">Idle</span>
-    </div>
+    </header>
 
-    <!-- Active Session Banner (Shown when already logged into UCAM on active tab) -->
-    <div id="session-banner" class="session-banner" style="display: none;">
-      <div class="session-badge">
-        <span class="session-pulse"></span>
-        <span>Active UCAM Session Detected</span>
+    <main class="main-body">
+      <!-- Active Session Banner (Shown when already logged into UCAM on active tab) -->
+      <div id="session-banner" class="session-banner" style="display: none;">
+        <div class="session-icon-chip" aria-hidden="true">
+          <span class="session-pulse"></span>
+        </div>
+        <div class="session-copy">
+          <div class="session-badge">Active UCAM Session</div>
+          <div class="session-text">Already signed in — no password required.</div>
+        </div>
+        <svg class="session-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 6L9 17l-5-5"/>
+        </svg>
       </div>
-      <div class="session-text">Already logged in! No password required to evaluate.</div>
-    </div>
 
-    <!-- Form Section -->
-    <div class="form-container">
-      <div id="credentials-section">
+      <!-- Credentials Card (Hidden automatically on active UCAM session) -->
+      <div id="credentials-section" class="surface-card credentials-card">
         <div class="input-group">
           <label for="user-id">Student ID / Username</label>
           <div class="input-wrapper">
-            <span class="field-icon">🎓</span>
-            <input type="text" id="user-id" placeholder="011 ... ..." autocomplete="off" />
+            <span class="field-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+            </span>
+            <input type="text" id="user-id" placeholder="e.g. 0112230474" autocomplete="off" />
           </div>
         </div>
 
         <div class="input-group">
-          <label for="password">Password</label>
+          <label for="password">UCAM Password</label>
           <div class="input-wrapper">
-            <span class="field-icon">🔒</span>
-            <input type="password" id="password" placeholder="Enter password" autocomplete="off" />
-            <button type="button" id="toggle-password" class="icon-btn" title="Show/Hide password">👁️</button>
+            <span class="field-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+            </span>
+            <input type="password" id="password" placeholder="Enter your password" autocomplete="off" />
+            <button type="button" id="toggle-password" class="icon-btn" title="Show/Hide password" aria-label="Show or hide password">
+              <svg id="icon-eye-open" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+              <svg id="icon-eye-closed" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+                <line x1="1" y1="1" x2="23" y2="23"/>
+              </svg>
+            </button>
           </div>
         </div>
       </div>
 
-      <!-- Controls Row: Grade & Save Credentials Switch -->
-      <div class="controls-row">
+      <!-- Controls Card: Expected Grade & Save Login Switch -->
+      <div class="surface-card controls-row">
         <div class="grade-box">
-          <label for="grade-select">Expected Grade</label>
+          <label for="grade-select" class="micro-label">Expected Grade</label>
           <div class="select-wrapper">
             <select id="grade-select">
               <option value="A" selected>A</option>
@@ -73,13 +105,17 @@
               <option value="D">D</option>
               <option value="F">F</option>
             </select>
-            <span class="select-arrow">▾</span>
+            <svg class="select-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
           </div>
         </div>
 
+        <div class="controls-divider" aria-hidden="true"></div>
+
         <div class="toggle-box">
-          <label class="toggle-title">Save Login Info</label>
-          <label class="switch" title="Option to remember ID and password">
+          <label for="remember-me" class="micro-label toggle-title">Save Login</label>
+          <label class="switch" title="Remember Student ID and password locally">
             <input type="checkbox" id="remember-me" checked />
             <span class="slider"></span>
           </label>
@@ -87,76 +123,99 @@
       </div>
 
       <!-- Course Selection Checklist Card -->
-      <div id="course-checklist-section" class="course-checklist-section">
+      <div id="course-checklist-section" class="surface-card course-checklist-section">
         <div class="checklist-header" id="checklist-toggle-btn" role="button" tabindex="0" title="Click to collapse/expand">
           <div class="checklist-header-left">
-            <span class="checklist-icon">🎯</span>
+            <span class="checklist-icon-chip" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4"/>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+              </svg>
+            </span>
             <span class="checklist-heading">Courses to Evaluate</span>
-            <span id="checklist-counter-badge" class="checklist-counter-badge">All</span>
+            <span id="checklist-counter-badge" class="checklist-counter-badge">Auto</span>
           </div>
-          <span id="checklist-chevron" class="checklist-chevron">▾</span>
+          <svg id="checklist-chevron" class="checklist-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
         </div>
 
         <div id="checklist-collapse" class="checklist-collapse">
           <div class="checklist-subbar">
-            <span class="checklist-hint">Uncheck courses to skip for manual review</span>
+            <span class="checklist-hint">Uncheck to skip for manual review</span>
             <div class="checklist-quick-actions">
-              <button type="button" id="btn-select-all-courses" class="quick-link-btn" title="Select all courses">All</button>
-              <span class="divider">|</span>
-              <button type="button" id="btn-deselect-all-courses" class="quick-link-btn" title="Deselect all courses">Clear</button>
+              <button type="button" id="btn-select-all-courses" class="quick-pill-btn" title="Select all courses">All</button>
+              <button type="button" id="btn-deselect-all-courses" class="quick-pill-btn muted" title="Skip all courses">Clear</button>
             </div>
           </div>
           <div id="course-list-items" class="course-list-items">
             <div class="course-empty-hint">
-              <span>💡</span>
-              <p>Enrolled courses will appear here once detected on UCAM, or you can skip courses on-the-fly using the live on-page badge.</p>
+              <span class="empty-hint-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"/>
+                  <line x1="12" y1="16" x2="12" y2="12"/>
+                  <line x1="12" y1="8" x2="12.01" y2="8"/>
+                </svg>
+              </span>
+              <p>Open the UCAM Evaluation page to load your courses, or skip live from the on-page pill.</p>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Action Buttons -->
+      <!-- Primary Action Buttons -->
       <div class="button-group">
-        <button id="start-btn" class="btn btn-primary">
-          <span class="btn-sparkle">✨</span>
-          <span>Start Automation</span>
-          <span class="btn-arrow">→</span>
+        <button id="start-btn" class="btn btn-primary" type="button">
+          <svg class="btn-leading-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="currentColor" fill-opacity="0.22"/>
+          </svg>
+          <span id="start-btn-label">Start Automation</span>
+          <svg class="btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+            <polyline points="12 5 19 12 12 19"/>
+          </svg>
         </button>
-        <button id="stop-btn" class="btn btn-danger" style="display: none;">
-          <span class="btn-icon">⏹</span>
+
+        <button id="stop-btn" class="btn btn-danger" type="button" style="display: none;">
+          <svg class="btn-leading-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="3"/>
+          </svg>
           <span>Stop Automation</span>
         </button>
       </div>
-    </div>
 
-    <!-- Course Progress Card (Displays real-time course counter & progress bar) -->
-    <div id="course-progress-card" class="course-progress-card" style="display: none;">
-      <div class="progress-header">
-        <span class="progress-label">Course Progress</span>
-        <span id="progress-counter" class="progress-counter">Course 0 of 0</span>
+      <!-- Course Progress Card (Shown during/after evaluation) -->
+      <div id="course-progress-card" class="surface-card course-progress-card" style="display: none;">
+        <div class="progress-header">
+          <span class="progress-label">Course Progress</span>
+          <span id="progress-counter" class="progress-counter">Course 0 of 0</span>
+        </div>
+        <div id="current-course-title" class="current-course-title" title="">Loading course...</div>
+        <div class="progress-bar-track">
+          <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%;"></div>
+        </div>
+        <div class="progress-footer">
+          <span id="progress-percent" class="progress-percent">0% Completed</span>
+          <span class="progress-badge">In Progress</span>
+        </div>
       </div>
-      <div id="current-course-title" class="current-course-title" title="">Loading course...</div>
-      <div class="progress-bar-track">
-        <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%;"></div>
-      </div>
-      <div class="progress-footer">
-        <span id="progress-percent" class="progress-percent">0% Completed</span>
-        <span class="progress-badge">In Progress</span>
-      </div>
-    </div>
 
-    <!-- Activity Log Section -->
-    <div class="log-section">
-      <div class="log-header">
-        <span class="log-title">
-          <span class="log-dot"></span> Live Activity
-        </span>
-        <button id="clear-log-btn" class="clear-btn">Clear</button>
-      </div>
-      <div id="log-box" class="log-box">
-        <div class="log-entry info">[Ready] Enter credentials and click Start Automation.</div>
-      </div>
-    </div>
+      <!-- Sleek Live Activity Console -->
+      <section class="log-section">
+        <div class="log-console">
+          <div class="log-header">
+            <span class="log-title">
+              <span class="log-dot"></span>
+              <span>Live Activity</span>
+            </span>
+            <button id="clear-log-btn" class="clear-btn" type="button">Clear</button>
+          </div>
+          <div id="log-box" class="log-box">
+            <div class="log-entry info">[Ready] Enter credentials and click Start Automation.</div>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script src="popup.js"></script>

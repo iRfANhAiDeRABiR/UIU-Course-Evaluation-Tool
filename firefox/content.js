@@ -112,8 +112,8 @@ function showFloatingBadge(text, isError = false, progress = null, courseToSkip 
   }
 
   const bgGradient = isError
-    ? "linear-gradient(135deg, #ef4444 0%, #b91c1c 100%)"
-    : "linear-gradient(135deg, #ff6a00 0%, #ee0979 100%)";
+    ? "linear-gradient(135deg, #f43f5e 0%, #dc2626 100%)"
+    : "linear-gradient(135deg, #ff6b00 0%, #f43f5e 100%)";
 
   const icon = isError ? "⚠️" : "⚡";
 
@@ -123,22 +123,23 @@ function showFloatingBadge(text, isError = false, progress = null, courseToSkip 
     // Rich Course Progress Pill with Mini Progress Bar
     badge.style.cssText = `
       position: fixed;
-      bottom: 20px;
-      right: 20px;
+      bottom: 22px;
+      right: 22px;
       background: ${bgGradient};
-      color: white;
-      padding: 12px 18px;
-      border-radius: 18px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.28);
+      color: #ffffff;
+      padding: 13px 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      box-shadow: 0 14px 32px -6px rgba(15, 23, 42, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       z-index: 999999;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 7px;
       min-width: 300px;
-      max-width: 390px;
-      transition: all 0.3s ease;
-      backdrop-filter: blur(8px);
+      max-width: 380px;
+      transition: all 0.25s ease;
+      backdrop-filter: blur(10px);
     `;
 
     // Row 1: Header (Course X of Y & Percent Tag & Skip Button)
@@ -146,37 +147,37 @@ function showFloatingBadge(text, isError = false, progress = null, courseToSkip 
     headerRow.style.cssText = "display: flex; justify-content: space-between; align-items: center; width: 100%;";
 
     const titleSpan = document.createElement("span");
-    titleSpan.style.cssText = "font-size: 13px; font-weight: 700; letter-spacing: -0.2px;";
-    titleSpan.textContent = `⚡ Course ${progress.current} of ${progress.total}`;
+    titleSpan.style.cssText = "font-size: 13px; font-weight: 700; letter-spacing: -0.02em;";
+    titleSpan.textContent = `Course ${progress.current} of ${progress.total}`;
 
     const rightActions = document.createElement("div");
     rightActions.style.cssText = "display: flex; align-items: center; gap: 6px;";
 
     const percentSpan = document.createElement("span");
-    percentSpan.style.cssText = "font-size: 11px; font-weight: 700; background: rgba(255, 255, 255, 0.25); padding: 2px 7px; border-radius: 10px;";
+    percentSpan.style.cssText = "font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; background: rgba(255, 255, 255, 0.22); padding: 2px 8px; border-radius: 999px;";
     percentSpan.textContent = `${progress.percent}%`;
     rightActions.appendChild(percentSpan);
 
     if (courseToSkip && courseToSkip.id) {
       const skipBtn = document.createElement("button");
-      skipBtn.textContent = "⏩ Skip";
+      skipBtn.textContent = "Skip";
       skipBtn.title = `Skip ${courseToSkip.name} for manual review`;
       skipBtn.style.cssText = `
-        background: rgba(255, 255, 255, 0.28);
-        border: 1px solid rgba(255, 255, 255, 0.45);
-        color: white;
+        background: rgba(255, 255, 255, 0.22);
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        color: #ffffff;
         font-size: 11px;
         font-weight: 700;
-        padding: 2px 8px;
-        border-radius: 8px;
+        padding: 2.5px 10px;
+        border-radius: 999px;
         cursor: pointer;
-        transition: all 0.2s ease;
+        transition: all 0.18s ease;
       `;
       skipBtn.addEventListener("mouseenter", () => {
-        skipBtn.style.background = "rgba(255, 255, 255, 0.45)";
+        skipBtn.style.background = "rgba(255, 255, 255, 0.36)";
       });
       skipBtn.addEventListener("mouseleave", () => {
-        skipBtn.style.background = "rgba(255, 255, 255, 0.28)";
+        skipBtn.style.background = "rgba(255, 255, 255, 0.22)";
       });
       skipBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
@@ -201,22 +202,22 @@ function showFloatingBadge(text, isError = false, progress = null, courseToSkip 
 
     // Row 2: Course Title
     const courseTitle = document.createElement("div");
-    courseTitle.style.cssText = "font-size: 12px; font-weight: 600; opacity: 0.95; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;";
+    courseTitle.style.cssText = "font-size: 12px; font-weight: 600; opacity: 0.96; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;";
     courseTitle.textContent = progress.courseName || text;
     courseTitle.title = progress.courseName || text;
 
     // Row 3: Mini Progress Bar Track & Fill
     const barTrack = document.createElement("div");
-    barTrack.style.cssText = "width: 100%; height: 5px; background: rgba(255, 255, 255, 0.3); border-radius: 4px; overflow: hidden; margin: 2px 0;";
+    barTrack.style.cssText = "width: 100%; height: 6px; background: rgba(255, 255, 255, 0.26); border-radius: 999px; overflow: hidden;";
 
     const barFill = document.createElement("div");
-    barFill.style.cssText = `width: ${Math.min(100, Math.max(0, progress.percent))}%; height: 100%; background: #ffffff; border-radius: 4px; transition: width 0.4s ease;`;
+    barFill.style.cssText = `width: ${Math.min(100, Math.max(0, progress.percent))}%; height: 100%; background: #ffffff; border-radius: 999px; transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);`;
     barTrack.appendChild(barFill);
 
     // Row 4: Sub-status action
     const statusRow = document.createElement("div");
-    statusRow.style.cssText = "font-size: 11px; opacity: 0.88; display: flex; align-items: center; gap: 5px;";
-    statusRow.textContent = `▶ ${text}`;
+    statusRow.style.cssText = "font-size: 11px; opacity: 0.9; display: flex; align-items: center; gap: 5px;";
+    statusRow.textContent = text;
 
     badge.appendChild(headerRow);
     badge.appendChild(courseTitle);
@@ -226,21 +227,22 @@ function showFloatingBadge(text, isError = false, progress = null, courseToSkip 
     // Standard Pill Badge
     badge.style.cssText = `
       position: fixed;
-      bottom: 20px;
-      right: 20px;
+      bottom: 22px;
+      right: 22px;
       background: ${bgGradient};
-      color: white;
-      padding: 12px 20px;
-      border-radius: 25px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 13.5px;
-      font-weight: 600;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      color: #ffffff;
+      padding: 11px 18px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      font-weight: 650;
+      box-shadow: 0 12px 26px -6px rgba(15, 23, 42, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       z-index: 999999;
       display: flex;
       align-items: center;
       gap: 8px;
-      transition: all 0.3s ease;
+      transition: all 0.25s ease;
     `;
 
     const iconSpan = document.createElement("span");
@@ -281,36 +283,60 @@ function renderQuickActionButton() {
       position: fixed;
       bottom: 24px;
       right: 24px;
-      background: linear-gradient(135deg, #ff6a00 0%, #ee0979 100%);
+      background: linear-gradient(135deg, #ff6b00 0%, #f43f5e 100%);
       color: #ffffff;
-      border: none;
-      padding: 11px 18px;
-      border-radius: 25px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      padding: 11px 16px;
+      border-radius: 999px;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 13px;
       font-weight: 700;
-      box-shadow: 0 6px 20px rgba(255, 106, 0, 0.35);
+      letter-spacing: -0.01em;
+      box-shadow: 0 10px 24px -5px rgba(244, 63, 94, 0.45), 0 4px 10px -2px rgba(255, 107, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.3);
       z-index: 999990;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
       cursor: pointer;
-      transition: all 0.25s ease;
+      transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease, filter 0.2s ease;
     `;
 
-    quickBtn.innerHTML = `
-      <span style="font-size: 15px;">⚡</span>
-      <span>Auto-Evaluate Courses</span>
-      <span style="font-size: 10px; background: rgba(255,255,255,0.25); padding: 2px 7px; border-radius: 10px;">One-Click</span>
-    `;
+    const svgNS = "http://www.w3.org/2000/svg";
+    const boltSvg = document.createElementNS(svgNS, "svg");
+    boltSvg.setAttribute("width", "15");
+    boltSvg.setAttribute("height", "15");
+    boltSvg.setAttribute("viewBox", "0 0 24 24");
+    boltSvg.setAttribute("fill", "none");
+    boltSvg.setAttribute("stroke", "currentColor");
+    boltSvg.setAttribute("stroke-width", "2.3");
+    boltSvg.setAttribute("stroke-linecap", "round");
+    boltSvg.setAttribute("stroke-linejoin", "round");
+    const boltPath = document.createElementNS(svgNS, "path");
+    boltPath.setAttribute("d", "M13 2L3 14h9l-1 8 10-12h-9l1-8z");
+    boltPath.setAttribute("fill", "currentColor");
+    boltPath.setAttribute("fill-opacity", "0.22");
+    boltSvg.appendChild(boltPath);
+
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = "Auto-Evaluate Courses";
+
+    const pillTag = document.createElement("span");
+    pillTag.textContent = "One-Click";
+    pillTag.style.cssText = "font-size: 10px; font-weight: 700; background: rgba(255, 255, 255, 0.22); border: 1px solid rgba(255, 255, 255, 0.28); padding: 2px 8px; border-radius: 999px;";
+
+    quickBtn.appendChild(boltSvg);
+    quickBtn.appendChild(labelSpan);
+    quickBtn.appendChild(pillTag);
 
     quickBtn.addEventListener("mouseenter", () => {
-      quickBtn.style.transform = "translateY(-2px) scale(1.02)";
-      quickBtn.style.boxShadow = "0 8px 24px rgba(255, 106, 0, 0.45)";
+      quickBtn.style.transform = "translateY(-2px)";
+      quickBtn.style.filter = "brightness(1.04)";
+      quickBtn.style.boxShadow = "0 14px 28px -6px rgba(244, 63, 94, 0.54), 0 5px 12px -2px rgba(255, 107, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.36)";
     });
     quickBtn.addEventListener("mouseleave", () => {
-      quickBtn.style.transform = "translateY(0) scale(1)";
-      quickBtn.style.boxShadow = "0 6px 20px rgba(255, 106, 0, 0.35)";
+      quickBtn.style.transform = "translateY(0)";
+      quickBtn.style.filter = "none";
+      quickBtn.style.boxShadow = "0 10px 24px -5px rgba(244, 63, 94, 0.45), 0 4px 10px -2px rgba(255, 107, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.3)";
     });
 
     quickBtn.addEventListener("click", async () => {

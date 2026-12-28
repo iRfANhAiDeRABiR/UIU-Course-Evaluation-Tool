@@ -31,7 +31,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   const rememberMeCheckbox = document.getElementById("remember-me");
   const togglePasswordBtn = document.getElementById("toggle-password");
   const startBtn = document.getElementById("start-btn");
+  const startBtnLabel = document.getElementById("start-btn-label");
   const stopBtn = document.getElementById("stop-btn");
+  const iconEyeOpen = document.getElementById("icon-eye-open");
+  const iconEyeClosed = document.getElementById("icon-eye-closed");
   const clearLogBtn = document.getElementById("clear-log-btn");
   const statusIndicator = document.getElementById("status-indicator");
   const logBox = document.getElementById("log-box");
@@ -61,21 +64,47 @@ document.addEventListener("DOMContentLoaded", async () => {
   const btnDeselectAllCourses = document.getElementById("btn-deselect-all-courses");
   const courseListItems = document.getElementById("course-list-items");
 
+  function parseCourseDisplay(rawName) {
+    const normalized = (rawName || "")
+      .replace(/\(\s*([^)]+?)\s*\)/g, "($1)")
+      .replace(/\s+/g, " ")
+      .trim();
+    const match = normalized.match(/^(.+?):\s*([A-Za-z]+\s*\d+[A-Za-z]*)\s*\(([^)]+)\)$/);
+    if (match) {
+      return {
+        title: match[1].trim(),
+        meta: `${match[2].trim()} · Sec ${match[3].trim()}`
+      };
+    }
+    return { title: normalized, meta: "" };
+  }
+
   function renderCourseChecklist(courses, skipped) {
     if (!courseListItems) return;
-    courseListItems.innerHTML = "";
+    courseListItems.replaceChildren();
 
     if (!courses || courses.length === 0) {
       if (checklistCounterBadge) {
         checklistCounterBadge.textContent = "Auto";
         checklistCounterBadge.title = "Courses will be detected on UCAM";
       }
-      courseListItems.innerHTML = `
-        <div class="course-empty-hint">
-          <span>💡</span>
-          <p>Enrolled courses will appear here once detected on UCAM, or you can skip courses on-the-fly using the live on-page badge.</p>
-        </div>
-      `;
+      const emptyBox = document.createElement("div");
+      emptyBox.className = "course-empty-hint";
+
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "empty-hint-icon";
+      iconWrap.setAttribute("aria-hidden", "true");
+      iconWrap.textContent = "i";
+      iconWrap.style.cssText =
+        "width:16px;height:16px;border-radius:50%;border:1.5px solid currentColor;font-size:10px;font-weight:800;justify-content:center;";
+
+      const hintP = document.createElement("p");
+      hintP.textContent =
+        "Open the UCAM Evaluation page to load your courses, or skip live from the on-page pill.";
+
+      emptyBox.appendChild(iconWrap);
+      emptyBox.appendChild(hintP);
+      courseListItems.appendChild(emptyBox);
       return;
     }
 
@@ -87,28 +116,41 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     courses.forEach((c) => {
       const isSkipped = skipped.includes(c.id);
+      const parsed = parseCourseDisplay(c.name);
       const label = document.createElement("label");
       label.className = isSkipped ? "course-item is-skipped" : "course-item";
-      label.title = isSkipped ? "Skipped (Will be left for manual review)" : "Included in automation";
+      label.title = isSkipped ? `${c.name} — Skipped for manual review` : `${c.name} — Included in automation`;
 
       const leftDiv = document.createElement("div");
       leftDiv.className = "course-item-left";
 
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
+      checkbox.className = "course-checkbox";
       checkbox.checked = !isSkipped;
       checkbox.dataset.courseId = c.id;
 
+      const textCol = document.createElement("div");
+      textCol.className = "course-text-col";
+
       const nameSpan = document.createElement("span");
       nameSpan.className = "course-item-name";
-      nameSpan.textContent = c.name;
+      nameSpan.textContent = parsed.title;
+      textCol.appendChild(nameSpan);
+
+      if (parsed.meta) {
+        const metaSpan = document.createElement("span");
+        metaSpan.className = "course-item-meta";
+        metaSpan.textContent = parsed.meta;
+        textCol.appendChild(metaSpan);
+      }
 
       leftDiv.appendChild(checkbox);
-      leftDiv.appendChild(nameSpan);
+      leftDiv.appendChild(textCol);
 
       const badgeSpan = document.createElement("span");
       badgeSpan.className = `course-badge-pill ${isSkipped ? "skip" : "auto"}`;
-      badgeSpan.textContent = isSkipped ? "Skip" : "Automate";
+      badgeSpan.textContent = isSkipped ? "Skip" : "Auto";
 
       label.appendChild(leftDiv);
       label.appendChild(badgeSpan);
@@ -133,9 +175,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Toggle Collapse
   if (checklistToggleBtn) {
-    checklistToggleBtn.addEventListener("click", () => {
+    const toggleChecklist = () => {
       if (checklistCollapse) checklistCollapse.classList.toggle("is-collapsed");
       if (checklistChevron) checklistChevron.classList.toggle("collapsed");
+    };
+    checklistToggleBtn.addEventListener("click", toggleChecklist);
+    checklistToggleBtn.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleChecklist();
+      }
     });
   }
 
@@ -175,10 +224,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   togglePasswordBtn.addEventListener("click", () => {
     if (passwordInput.type === "password") {
       passwordInput.type = "text";
-      togglePasswordBtn.textContent = "🙈";
+      if (iconEyeOpen) iconEyeOpen.style.display = "none";
+      if (iconEyeClosed) iconEyeClosed.style.display = "block";
     } else {
       passwordInput.type = "password";
-      togglePasswordBtn.textContent = "👁️";
+      if (iconEyeOpen) iconEyeOpen.style.display = "block";
+      if (iconEyeClosed) iconEyeClosed.style.display = "none";
     }
   });
 
@@ -225,14 +276,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (isAuthUcam) {
         isSessionActive = true;
         const banner = document.getElementById("session-banner");
-        if (banner) banner.style.display = "block";
+        if (banner) banner.style.display = "flex";
         const credentialsSection = document.getElementById("credentials-section");
         if (credentialsSection) credentialsSection.style.display = "none";
-        startBtn.innerHTML = `
-          <span class="btn-sparkle">⚡</span>
-          <span>One-Click Evaluate</span>
-          <span class="btn-arrow">→</span>
-        `;
+        if (startBtnLabel) {
+          startBtnLabel.textContent = "One-Click Evaluate";
+        }
+        if (!data.logs || data.logs.length === 0) {
+          const readyEl = logBox.querySelector(".log-entry.info");
+          if (readyEl) {
+            readyEl.textContent = "[Ready] Active UCAM session detected. Click One-Click Evaluate.";
+          }
+        }
 
         // If on UCAM tab, try to fetch live course list if on Evaluation Form
         chrome.tabs.sendMessage(tabs[0].id, { action: "GET_COURSES" }, (res) => {
@@ -287,7 +342,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   // 6. Clear Log
   clearLogBtn.addEventListener("click", () => {
     chrome.storage.local.set({ logs: [] }, () => {
-      logBox.innerHTML = '<div class="log-entry info">[Log cleared]</div>';
+      logBox.replaceChildren();
+      const cleared = document.createElement("div");
+      cleared.className = "log-entry info";
+      cleared.textContent = "[Log cleared]";
+      logBox.appendChild(cleared);
     });
   });
 
@@ -405,6 +464,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   function updateCourseProgressUI(progress, isAutomating) {
     const card = document.getElementById("course-progress-card");
     if (!card) return;
+    const badge = card.querySelector(".progress-badge");
 
     if (progress && progress.total > 0 && isAutomating) {
       card.style.display = "block";
@@ -421,6 +481,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       const pct = Math.min(100, Math.max(0, progress.percent || 0));
       if (barFill) barFill.style.width = `${pct}%`;
       if (percent) percent.textContent = `${pct}% Completed`;
+      if (badge) {
+        badge.textContent = "In Progress";
+        badge.style.background = "";
+        badge.style.color = "";
+      }
     } else if (progress && progress.percent === 100) {
       card.style.display = "block";
       const counter = document.getElementById("progress-counter");
@@ -429,9 +494,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       const percent = document.getElementById("progress-percent");
 
       if (counter) counter.textContent = `All ${progress.total} Evaluated`;
-      if (title) title.textContent = "🎉 All courses evaluated successfully!";
+      if (title) title.textContent = "All courses evaluated successfully!";
       if (barFill) barFill.style.width = "100%";
       if (percent) percent.textContent = "100% Completed";
+      if (badge) {
+        badge.textContent = "Completed";
+        badge.style.background = "#ecfdf5";
+        badge.style.color = "#047857";
+      }
     } else {
       card.style.display = "none";
     }
@@ -439,11 +509,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function renderLogs(logs) {
     if (!logs || logs.length === 0) return;
-    logBox.innerHTML = "";
+    logBox.replaceChildren();
     logs.forEach((log) => {
       const entry = document.createElement("div");
-      const isErr = log.includes("❌") || log.toLowerCase().includes("failed") || log.toLowerCase().includes("error");
-      entry.className = isErr ? "log-entry error" : "log-entry";
+      const lower = log.toLowerCase();
+      const isErr = log.includes("❌") || lower.includes("failed") || lower.includes("error");
+      const isSuccess = log.includes("✅") || log.includes("🎉") || lower.includes("saved");
+      entry.className = isErr ? "log-entry error" : isSuccess ? "log-entry success" : "log-entry";
       entry.textContent = log;
       logBox.appendChild(entry);
     });
