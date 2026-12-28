@@ -7,23 +7,32 @@
  * ============================================================================
  */
 
-// Override window.alert / window.confirm and hook ASP.NET AJAX UpdatePanel lifecycle in page context
+// Override window.alert / window.confirm ONLY while automation is active, and hook ASP.NET AJAX UpdatePanel lifecycle
 (function injectPageHooks() {
   const script = document.createElement("script");
   script.textContent = `
-    /* Developed by IRFAN HAIDER ABIR (iabir2230474) */
-    window.__CREATOR__ = "IRFAN HAIDER ABIR (iabir2230474)";
-    window.alert = function(msg) {
-      console.log("[UCAM Automator by iabir2230474] Auto-accepted alert:", msg);
-      try {
-        window.dispatchEvent(new CustomEvent("__ucam_page_alert__", { detail: String(msg || "") }));
-      } catch (e) {}
-      return true;
-    };
-    window.confirm = function(msg) {
-      console.log("[UCAM Automator by iabir2230474] Auto-accepted confirm:", msg);
-      return true;
-    };
+    (function() {
+      var origAlert = window.alert;
+      var origConfirm = window.confirm;
+      function isAutomatingNow() {
+        return !!(document.documentElement && document.documentElement.getAttribute("data-ucam-automating") === "1");
+      }
+      window.alert = function(msg) {
+        if (!isAutomatingNow()) {
+          return origAlert.apply(window, arguments);
+        }
+        try {
+          window.dispatchEvent(new CustomEvent("__ucam_page_alert__", { detail: String(msg || "") }));
+        } catch (e) {}
+        return true;
+      };
+      window.confirm = function(msg) {
+        if (!isAutomatingNow()) {
+          return origConfirm.apply(window, arguments);
+        }
+        return true;
+      };
+    })();
     (function hookAspNetAjax() {
       var hooked = false;
       function tryHook() {
@@ -66,6 +75,54 @@
   script.remove();
 })();
 
+function setPageAutomationActive(active) {
+  if (!document.documentElement) return;
+  if (active) {
+    document.documentElement.setAttribute("data-ucam-automating", "1");
+  } else {
+    document.documentElement.removeAttribute("data-ucam-automating");
+  }
+}
+
+function requestRuntimeCredentials() {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ action: "GET_LOGIN_CREDENTIALS" }, (res) => {
+        if (chrome.runtime.lastError || !res) {
+          resolve({ userId: "", password: "" });
+        } else {
+          resolve({ userId: res.userId || "", password: res.password || "" });
+        }
+      });
+    } catch (e) {
+      resolve({ userId: "", password: "" });
+    }
+  });
+}
+
+function clearRuntimeCredentials() {
+  try {
+    chrome.runtime.sendMessage({ action: "CLEAR_LOGIN_CREDENTIALS" }, () => {
+      if (chrome.runtime.lastError) {
+        // Ignore if service worker is inactive
+      }
+    });
+  } catch (e) {}
+  try {
+    chrome.storage.local.remove(["password"]);
+  } catch (e) {}
+}
+
+function isSameOriginUrl(href) {
+  if (!href) return false;
+  try {
+    const parsed = new URL(href, window.location.href);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.origin === window.location.origin;
+  } catch (e) {
+    return false;
+  }
+}
+
 let lastPageAlertMessage = null;
 let lastPostbackId = 0;
 let lastPostbackError = "";
@@ -92,7 +149,7 @@ window.addEventListener("__ucam_postback_complete__", (e) => {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function appendLog(message, isError = false) {
-  console.log(`[UCAM Automator - iabir2230474] ${message}`);
+  console.log(`[UCAM Automator] ${message}`);
   const data = await chrome.storage.local.get("logs");
   const logs = data.logs || [];
   const timestamp = new Date().toLocaleTimeString();
@@ -516,14 +573,16 @@ function showToastNotification(message, title = "Notification", type = "error", 
   };
 
   closeBtn.addEventListener("click", dismiss);
-  const timer = setTimeout(dismiss, duration);
+  let dismissTimer = setTimeout(dismiss, duration);
 
   toast.addEventListener("mouseenter", () => {
-    clearTimeout(timer);
+    clearTimeout(dismissTimer);
     progressBar.style.animationPlayState = "paused";
   });
   toast.addEventListener("mouseleave", () => {
-    setTimeout(dismiss, 2500);
+    clearTimeout(dismissTimer);
+    progressBar.style.animationPlayState = "running";
+    dismissTimer = setTimeout(dismiss, 2500);
   });
 }
 
@@ -977,9 +1036,10 @@ async function handleLoginError(err) {
     isAutomating: false,
     currentStatus: errorMsg,
     lastError: errorMsg,
-    loginAttempts: 0
+    loginAttempts: 0,
+    courseProgress: null
   });
-  await chrome.storage.local.remove(["password"]);
+  clearRuntimeCredentials();
 
   // 4. Trigger modern toast notification in bottom-right corner
   showToastNotification(err.message, err.title, "error", 6500);
@@ -1069,6 +1129,24 @@ function getPendingCoursesFromPage() {
     .filter((opt) => opt.value !== "0_0" && opt.value !== "0" && opt.text.trim() !== "Select")
     .filter((opt) => !isOptionCompletedByTile(opt.text, completedMatchers))
     .map((opt) => ({ id: opt.value, name: opt.text.trim() }));
+}
+
+function isOnEvaluationFormWithData() {
+  if (!window.location.pathname.toLowerCase().includes("evaluationform.aspx")) return false;
+  return Boolean(document.getElementById("ctl00_MainContainer_ddlAcaCalSection") || getV3SummaryStats());
+}
+
+async function syncDetectedCoursesAndPruneSkipped(pendingCourses) {
+  const validIds = new Set(pendingCourses.map((c) => c.id));
+  const st = await chrome.storage.local.get(["skippedCourses"]);
+  const currentSkipped = Array.isArray(st.skippedCourses) ? st.skippedCourses : [];
+  const prunedSkipped = currentSkipped.filter((id) => validIds.has(id));
+  const payload = { detectedCourses: pendingCourses };
+  if (prunedSkipped.length !== currentSkipped.length) {
+    payload.skippedCourses = prunedSkipped;
+  }
+  await chrome.storage.local.set(payload);
+  return prunedSkipped;
 }
 
 function readAndDismissV3Dialog() {
@@ -1206,9 +1284,16 @@ async function waitForAjaxPostback({ prevPostbackId, timeoutMs = 12000, predicat
     for (const id of watchIds) {
       const target = document.getElementById(id);
       if (!target) continue;
-      const obs = new MutationObserver(() => {
-        sawMutation = true;
-        lastMutationAt = Date.now();
+      const obs = new MutationObserver((mutations) => {
+        const relevant = mutations.some((m) => {
+          const t = m.target;
+          if (!t || t.nodeType !== 1) return true;
+          return t.id !== "divProgress" && !(typeof t.closest === "function" && t.closest("#divProgress"));
+        });
+        if (relevant) {
+          sawMutation = true;
+          lastMutationAt = Date.now();
+        }
       });
       obs.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
       observers.push(obs);
@@ -1266,8 +1351,6 @@ async function runAutomation() {
   try {
     const storage = await chrome.storage.local.get([
       "isAutomating",
-      "userId",
-      "password",
       "targetGrade",
       "evaluatedCourses",
       "skippedCourses",
@@ -1307,12 +1390,13 @@ async function runAutomation() {
         return;
       }
 
-      if (!storage.userId || !storage.password) {
+      const creds = await requestRuntimeCredentials();
+      if (!creds.userId || !creds.password) {
         const errorMsg = "❌ Missing credentials: Both Student ID and Password are required.";
         await appendLog(errorMsg, true);
         removeFloatingBadge();
-        await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, lastError: errorMsg });
-        await chrome.storage.local.remove(["password"]);
+        await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, lastError: errorMsg, courseProgress: null });
+        clearRuntimeCredentials();
         showToastNotification("Both Student ID and Password are required.", "Missing Credentials", "error");
         return;
       }
@@ -1326,9 +1410,10 @@ async function runAutomation() {
           isAutomating: false,
           currentStatus: errorMsg,
           lastError: errorMsg,
-          loginAttempts: 0
+          loginAttempts: 0,
+          courseProgress: null
         });
-        await chrome.storage.local.remove(["password"]);
+        clearRuntimeCredentials();
         showToastNotification("Could not authenticate after 2 attempts. Please verify your credentials.", "Authentication Failed", "error");
         return;
       }
@@ -1341,11 +1426,11 @@ async function runAutomation() {
       lastPageAlertMessage = null;
 
       // Fill credentials and dispatch events for ASP.NET WebForms validators
-      userField.value = storage.userId;
+      userField.value = creds.userId;
       userField.dispatchEvent(new Event("input", { bubbles: true }));
       userField.dispatchEvent(new Event("change", { bubbles: true }));
 
-      passField.value = storage.password;
+      passField.value = creds.password;
       passField.dispatchEvent(new Event("input", { bubbles: true }));
       passField.dispatchEvent(new Event("change", { bubbles: true }));
 
@@ -1398,9 +1483,10 @@ async function runAutomation() {
         isAutomating: false,
         currentStatus: timeoutMsg,
         lastError: timeoutMsg,
-        loginAttempts: 0
+        loginAttempts: 0,
+        courseProgress: null
       });
-      await chrome.storage.local.remove(["password"]);
+      clearRuntimeCredentials();
       showToastNotification("Login request timed out or failed to redirect. Please check your credentials.", "Login Timeout", "error");
       return;
     }
@@ -1412,7 +1498,7 @@ async function runAutomation() {
     // =========================================================================
     if (!pathname.includes("evaluationform.aspx")) {
       // Clean up runtime credentials & login attempts upon successful login
-      await chrome.storage.local.remove(["password"]);
+      clearRuntimeCredentials();
       await chrome.storage.local.set({ loginAttempts: 0 });
 
       const pageText = document.body ? document.body.innerText || "" : "";
@@ -1438,7 +1524,7 @@ async function runAutomation() {
         await appendLog("Opening 'Evaluation Form'...");
         await chrome.storage.local.set({ retryCount: 0 });
         const targetHref = directEvalLink.href;
-        if (targetHref && /^https?:\/\//i.test(targetHref)) {
+        if (isSameOriginUrl(targetHref)) {
           window.location.href = targetHref;
         } else {
           directEvalLink.click();
@@ -1459,7 +1545,11 @@ async function runAutomation() {
         if (evalFormLink) {
           await appendLog("Clicking 'Evaluation Form' link...");
           await chrome.storage.local.set({ retryCount: 0 });
-          evalFormLink.click();
+          if (isSameOriginUrl(evalFormLink.href)) {
+            window.location.href = evalFormLink.href;
+          } else {
+            evalFormLink.click();
+          }
           return;
         }
       }
@@ -1468,7 +1558,7 @@ async function runAutomation() {
       if (pathname.includes("studenthome.aspx")) {
         const regLink = Array.from(document.querySelectorAll("a.level1.static, a.level1, a.dropdown-toggle"))
           .find((el) => el.textContent.trim() === "Registration");
-        if (regLink && regLink.href && regLink.href.toLowerCase().includes("registrationhome.aspx")) {
+        if (regLink && regLink.href && regLink.href.toLowerCase().includes("registrationhome.aspx") && isSameOriginUrl(regLink.href)) {
           await appendLog("Navigating to 'Registration' module (legacy fallback)...");
           await chrome.storage.local.set({ retryCount: 0 });
           window.location.href = regLink.href;
@@ -1494,7 +1584,7 @@ async function runAutomation() {
     // 3. EVALUATION FORM PAGE (EvaluationForm.aspx - UCAM V3 + Legacy Support)
     // =========================================================================
     if (pathname.includes("evaluationform.aspx")) {
-      await chrome.storage.local.remove(["password"]);
+      clearRuntimeCredentials();
       await chrome.storage.local.set({ loginAttempts: 0 });
 
       showFloatingBadge("Processing Course Evaluation...");
@@ -1529,6 +1619,7 @@ async function runAutomation() {
         const finalLabel = statusText || "Completed!";
         const msg = `🎉 Course Evaluation Status is '${finalLabel}'! All courses are completed!`;
         await appendLog(msg);
+        await syncDetectedCoursesAndPruneSkipped([]);
         const totalDone = summaryStats?.total || (storage.evaluatedCourses || []).length || 1;
         await chrome.storage.local.set({
           isAutomating: false,
@@ -1537,11 +1628,15 @@ async function runAutomation() {
           courseProgress: {
             current: totalDone,
             total: totalDone,
+            remaining: 0,
             courseName: "All courses evaluated!",
             percent: 100
           }
         });
-        triggerDualSideCelebration(finalLabel, targetGrade);
+        triggerDualSideCelebration(finalLabel, targetGrade, {
+          evaluatedCount: totalDone,
+          remainingCount: 0
+        });
         return;
       }
 
@@ -1583,8 +1678,8 @@ async function runAutomation() {
         if (retries > 4) {
           const errorMsg = "❌ Course selection dropdown not found on Evaluation Form.";
           await appendLog(errorMsg, true);
-          showFloatingBadge(errorMsg, true);
-          await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg });
+          showToastNotification("Course selection dropdown was not found on Evaluation Form.", "Form Load Error", "error", 8000);
+          await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, retryCount: 0 });
           return;
         }
         await appendLog(`Course dropdown loading (Retry ${retries}/4)...`);
@@ -1594,7 +1689,6 @@ async function runAutomation() {
       }
 
       const evaluatedCourses = Array.isArray(storage.evaluatedCourses) ? [...storage.evaluatedCourses] : [];
-      const skippedCourses = Array.isArray(storage.skippedCourses) ? [...storage.skippedCourses] : [];
       const completedMatchers = getCompletedTileMatchers();
 
       const validOptions = Array.from(courseSelect.options).filter(
@@ -1602,11 +1696,9 @@ async function runAutomation() {
       );
       const pendingOptions = validOptions.filter((opt) => !isOptionCompletedByTile(opt.text, completedMatchers));
 
-      // Cache pending courses so popup checklist stays accurate
+      // Always sync pending courses (clears stale courses when 0 remain) and prune stale skipped IDs
       const detectedCourses = pendingOptions.map((opt) => ({ id: opt.value, name: opt.text.trim() }));
-      if (detectedCourses.length > 0) {
-        await chrome.storage.local.set({ detectedCourses });
-      }
+      const skippedCourses = await syncDetectedCoursesAndPruneSkipped(detectedCourses);
 
       if (pendingOptions.length === 0) {
         if (evaluatedCourses.length > 0 || (summaryStats && summaryStats.completed > 0)) {
@@ -1745,8 +1837,8 @@ async function runAutomation() {
         if (retries > 5) {
           const errorMsg = `❌ Questions table failed to load for course: ${courseName}.`;
           await appendLog(errorMsg, true);
-          showFloatingBadge(errorMsg, true);
-          await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg });
+          showToastNotification(`Questions table failed to load for ${courseName}.`, "Questions Load Error", "error", 8000);
+          await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, retryCount: 0 });
           return;
         }
         await appendLog(`Waiting for question table to load from server (Retry ${retries}/5)...`);
@@ -1821,12 +1913,14 @@ async function runAutomation() {
       if (!saveBtn) {
         const errorMsg = "❌ Could not locate 'Save' button on Evaluation Form.";
         await appendLog(errorMsg, true);
-        showFloatingBadge(errorMsg, true);
-        await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg });
+        showToastNotification("Could not locate the Save button on the Evaluation Form.", "Save Button Missing", "error", 8000);
+        await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, retryCount: 0 });
         return;
       }
 
-      // 4. Optimistically persist progress BEFORE click (handles full-page reload cleanly; rolled back on AJAX error)
+      const prevCompletedCount = summaryStats && typeof summaryStats.completed === "number" ? summaryStats.completed : null;
+
+      // 4. Optimistically persist progress BEFORE click (handles full-page reload cleanly; rolled back on AJAX error/timeout)
       const updatedEvaluated = [...evaluatedCourses, nextCourseOpt.value];
       const postSubmitPercent = Math.round((updatedEvaluated.length / totalToEvaluate) * 100);
       const updatedProgress = {
@@ -1870,7 +1964,6 @@ async function runAutomation() {
         const msgCombined = `${dialogRes.title} ${dialogRes.body}`.trim();
         const looksSuccessful = dialogRes.isOk || /saved|success|submitted|completed|already/i.test(msgCombined);
         if (!looksSuccessful) {
-          // Roll back optimistic progress so the user knows this course did NOT save
           await chrome.storage.local.set({
             evaluatedCourses: evaluatedCourses,
             isAutomating: false,
@@ -1913,6 +2006,34 @@ async function runAutomation() {
         return;
       }
 
+      // If AJAX save timed out without any dialog/postback, verify whether course was actually saved before advancing
+      if (saveWait.timedOut && !dialogRes) {
+        const stillPending = getPendingCoursesFromPage().some((c) => c.id === nextCourseOpt.value);
+        const postSummary = getV3SummaryStats();
+        const summaryAdvanced =
+          prevCompletedCount !== null &&
+          postSummary &&
+          typeof postSummary.completed === "number" &&
+          postSummary.completed > prevCompletedCount;
+
+        if (stillPending && !summaryAdvanced) {
+          const timeoutMsg = `❌ Save timed out for '${courseName}'. No confirmation received from UCAM.`;
+          await chrome.storage.local.set({
+            evaluatedCourses: evaluatedCourses,
+            isAutomating: false,
+            currentStatus: timeoutMsg
+          });
+          await appendLog(timeoutMsg, true);
+          showToastNotification(
+            `Save request timed out for ${courseName}. Please check UCAM and try again.`,
+            "Save Timeout",
+            "error",
+            8000
+          );
+          return;
+        }
+      }
+
       // Continue seamlessly to the next course without needing a full page reload
       setTimeout(safeRunAutomation, 600);
       return;
@@ -1922,8 +2043,8 @@ async function runAutomation() {
     console.error("[UCAM Automator]", err);
     await appendLog(errorMsg, true);
     removeFloatingBadge();
-    await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, lastError: errorMsg });
-    await chrome.storage.local.remove(["password"]);
+    await chrome.storage.local.set({ isAutomating: false, currentStatus: errorMsg, lastError: errorMsg, courseProgress: null });
+    clearRuntimeCredentials();
     showToastNotification(err.message || "An unexpected error occurred. Please contact support.", "Unexpected Error", "error");
   }
 }
@@ -1934,11 +2055,13 @@ let isRunningAutomation = false;
 async function safeRunAutomation() {
   if (isRunningAutomation) return;
   isRunningAutomation = true;
+  setPageAutomationActive(true);
   removeQuickActionButton();
   try {
     await runAutomation();
   } finally {
     isRunningAutomation = false;
+    setPageAutomationActive(false);
     // Re-render quick launch button if automation is idle and on authenticated page
     chrome.storage.local.get(["isAutomating"], (st) => {
       if (!st.isAutomating) renderQuickActionButton();
@@ -1953,11 +2076,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     safeRunAutomation();
     sendResponse({ status: "ok" });
   } else if (msg && msg.action === "GET_COURSES") {
-    const courses = getPendingCoursesFromPage();
-    if (courses.length > 0) {
-      chrome.storage.local.set({ detectedCourses: courses });
+    const onEvalForm = isOnEvaluationFormWithData();
+    const courses = onEvalForm ? getPendingCoursesFromPage() : [];
+    if (onEvalForm) {
+      syncDetectedCoursesAndPruneSkipped(courses);
     }
-    sendResponse({ courses });
+    sendResponse({ onEvalForm, courses });
   }
 });
 
@@ -1971,6 +2095,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
         safeRunAutomation();
       } else if (changes.isAutomating.newValue === false) {
         skipRequestedCourseId = null;
+        setPageAutomationActive(false);
         removeFloatingBadge();
         renderQuickActionButton();
       }
@@ -1980,16 +2105,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Automatically trigger on page load
 function initPage() {
-  // Pre-cache pending courses if student is currently on Evaluation Form
-  const detected = getPendingCoursesFromPage();
-  if (detected.length > 0) {
-    chrome.storage.local.set({ detectedCourses: detected });
+  // Sync pending courses (including clearing list when 0 remain) if student is on Evaluation Form
+  if (isOnEvaluationFormWithData()) {
+    syncDetectedCoursesAndPruneSkipped(getPendingCoursesFromPage());
   }
 
   chrome.storage.local.get(["isAutomating"], (data) => {
     if (data.isAutomating) {
       safeRunAutomation();
     } else {
+      setPageAutomationActive(false);
       renderQuickActionButton();
     }
   });

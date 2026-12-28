@@ -24,7 +24,7 @@ The previous two validation errors have been completely resolved:
 
 Use the dedicated Firefox package located in your project folder:
 ```text
-UIU-UCAM-Evaluation-Automator-Firefox-v1.1.0.zip
+UIU-UCAM-Evaluation-Automator-Firefox-v1.1.1.zip
 ```
 
 ---
@@ -59,8 +59,8 @@ UIU UCAM Course Evaluation Automator is a modern, lightweight, and secure browse
 🔒 PRIVACY & SECURITY FIRST:
 • 100% Client-Side: All processing occurs entirely inside your local browser.
 • Zero Data Collection: The extension does NOT collect, track, transmit, or sell any personal data or browsing history.
-• Safe Password Handling: Passwords used during the session are purged from memory immediately after authentication.
-• Local Storage Only: If "Save Login Info" is enabled, credentials remain encrypted inside local browser storage on your device only.
+• Safe Password Handling: Runtime passwords stay in browser session memory (`chrome.storage.session`) only during login and are purged immediately after authentication.
+• Opt-In Local Storage Only: "Save Login" is off by default; if explicitly enabled, credentials stay locally in Firefox's extension storage (`chrome.storage.local`) on your device only and are never transmitted anywhere except UCAM.
 • Scoped Exclusively to UCAM: The extension operates ONLY on https://ucam.uiu.ac.bd/* and has zero access to any other website.
 
 📖 HOW TO USE:
@@ -98,7 +98,7 @@ https://github.com/iRfANhAiDeRABiR/UIU-Course-Evaluation-Tool
 2. **Distribution Option**:
    - Select **"On this site (recommended)"** so students can install it directly from the Firefox Add-ons marketplace.
 3. **Upload Version**:
-   - Upload `UIU-UCAM-Evaluation-Automator-Firefox-v1.1.0.zip`.
+   - Upload `UIU-UCAM-Evaluation-Automator-Firefox-v1.1.1.zip`.
    - The Mozilla automated validator will run and show **"Validation passed with 0 errors"**.
 4. **Source Code Inquiry**:
    - Mozilla asks: *"Do your source files need to be compiled, minified, or built?"*

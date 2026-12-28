@@ -1,237 +1,230 @@
 /**
  * UIU UCAM Course Evaluation Automator - Background Service Worker
- * Author: Irfan Haider Abir (Student ID: 0112230474)
+ * Author: Irfan Haider Abir
  * Copyright (C) 2026 Irfan Haider Abir. All rights reserved.
+ *
+ * Zero-telemetry, 100% client-side execution scoped strictly to https://ucam.uiu.ac.bd/*
  */
 
-/**
- * ============================================================================
- *  GOOGLE ANALYTICS 4 (GA4) - MANIFEST V3 INTEGRATION
- *  Measurement ID: G-C4N17838KF
- * ============================================================================
- */
-const GA_MEASUREMENT_ID = "G-C4N17838KF";
-const GA_API_SECRET = ""; // Optional: Add GA4 Measurement Protocol API Secret if desired
-const GA_MP_ENDPOINT = "https://www.google-analytics.com/mp/collect";
-const GA_COLLECT_ENDPOINT = "https://www.google-analytics.com/g/collect";
-const SESSION_EXPIRATION_IN_MIN = 30;
-const DEFAULT_ENGAGEMENT_TIME_IN_MSEC = 100;
+const UCAM_ORIGIN = "https://ucam.uiu.ac.bd";
 
-function generateRandomId() {
-  const digits = "123456789".split("");
-  let result = "";
-  for (let i = 0; i < 10; i++) {
-    result += digits[Math.floor(Math.random() * 9)];
+// In-memory fallback if chrome.storage.session is unavailable in an older runtime
+let fallbackSessionCreds = null;
+
+async function setSessionCredentials(userId, password) {
+  const creds = { userId: userId || "", password: password || "" };
+  fallbackSessionCreds = creds;
+  if (chrome.storage && chrome.storage.session) {
+    await chrome.storage.session.set({ runtimeUserId: creds.userId, runtimePassword: creds.password });
   }
-  return result;
 }
 
-async function getOrCreateClientId() {
-  const result = await chrome.storage.local.get("gaClientId");
-  let clientId = result.gaClientId;
-  if (!clientId) {
-    const unixTimestampSeconds = Math.floor(Date.now() / 1000);
-    clientId = `${generateRandomId()}.${unixTimestampSeconds}`;
-    await chrome.storage.local.set({ gaClientId: clientId });
-  }
-  return clientId;
-}
-
-async function getOrCreateSessionId() {
-  let { gaSessionData } = await chrome.storage.local.get("gaSessionData");
-  const currentTimeInMs = Date.now();
-  if (gaSessionData && gaSessionData.timestamp) {
-    const durationInMin = (currentTimeInMs - Number(gaSessionData.timestamp)) / 60000;
-    if (durationInMin > SESSION_EXPIRATION_IN_MIN) {
-      gaSessionData = null;
-    } else {
-      gaSessionData.timestamp = currentTimeInMs.toString();
-      await chrome.storage.local.set({ gaSessionData });
+async function getSessionCredentials() {
+  if (chrome.storage && chrome.storage.session) {
+    const data = await chrome.storage.session.get(["runtimeUserId", "runtimePassword"]);
+    if (data.runtimeUserId || data.runtimePassword) {
+      return { userId: data.runtimeUserId || "", password: data.runtimePassword || "" };
     }
   }
-  if (!gaSessionData) {
-    const sessionId = Math.floor(currentTimeInMs / 1000).toString();
-    gaSessionData = {
-      session_id: sessionId,
-      timestamp: currentTimeInMs.toString()
-    };
-    await chrome.storage.local.set({ gaSessionData });
-  }
-  return gaSessionData.session_id;
+  return fallbackSessionCreds || { userId: "", password: "" };
 }
 
-async function sendAnalyticsEvent(eventName, eventParams = {}) {
+async function clearSessionCredentials() {
+  fallbackSessionCreds = null;
+  if (chrome.storage && chrome.storage.session) {
+    try {
+      await chrome.storage.session.remove(["runtimeUserId", "runtimePassword"]);
+    } catch (e) {}
+  }
+  // Ensure no legacy runtime password remains on disk
   try {
-    const clientId = await getOrCreateClientId();
-    const sessionId = await getOrCreateSessionId();
+    await chrome.storage.local.remove(["password"]);
+  } catch (e) {}
+}
 
-    if (GA_API_SECRET) {
-      await fetch(
-        `${GA_MP_ENDPOINT}?measurement_id=${GA_MEASUREMENT_ID}&api_secret=${GA_API_SECRET}`,
+function isUcamOriginUrl(url) {
+  if (!url) return false;
+  try {
+    return new URL(url).origin === UCAM_ORIGIN;
+  } catch (e) {
+    return false;
+  }
+}
+
+function isAuthenticatedUcamUrl(url) {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.toLowerCase();
+    return (
+      parsed.origin === UCAM_ORIGIN &&
+      path !== "/" &&
+      path !== "" &&
+      !path.includes("login.aspx")
+    );
+  } catch (e) {
+    return false;
+  }
+}
+
+function isUcamLoginUrl(url) {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.toLowerCase();
+    return parsed.origin === UCAM_ORIGIN && (path === "/" || path === "" || path.includes("login.aspx"));
+  } catch (e) {
+    return false;
+  }
+}
+
+function triggerOrReloadTab(tabId) {
+  chrome.tabs.sendMessage(tabId, { action: "TRIGGER_AUTOMATION" }, (resp) => {
+    if (chrome.runtime.lastError || !resp || resp.status !== "ok") {
+      // Content script is missing or invalidated (e.g. tab was open before extension reload/install).
+      // Reload the active UCAM tab so the browser injects a fresh content script, which auto-resumes via storage.
+      chrome.storage.local.set(
         {
-          method: "POST",
-          body: JSON.stringify({
-            client_id: clientId,
-            events: [
-              {
-                name: eventName,
-                params: {
-                  session_id: sessionId,
-                  engagement_time_msec: DEFAULT_ENGAGEMENT_TIME_IN_MSEC,
-                  ...eventParams
-                }
-              }
-            ]
-          })
+          currentStatus: "Refreshing UCAM tab to connect extension...",
+          logs: ["Starting automation...", "Refreshing UCAM tab to connect extension..."]
+        },
+        () => {
+          chrome.tabs.reload(tabId);
         }
       );
-    } else {
-      const params = new URLSearchParams({
-        v: "2",
-        tid: GA_MEASUREMENT_ID,
-        cid: clientId,
-        sid: sessionId,
-        sct: "1",
-        seg: "1",
-        _et: String(DEFAULT_ENGAGEMENT_TIME_IN_MSEC),
-        en: eventName,
-        dl: eventParams.page_location || "https://irfanhaiderabir.github.io/UIU-Course-Evaluation-Tool-Chrome-Extension-/",
-        dt: eventParams.page_title || "UIU UCAM Evaluation Automator"
-      });
-
-      Object.entries(eventParams).forEach(([key, val]) => {
-        if (key === "page_location" || key === "page_title") return;
-        if (typeof val === "number") {
-          params.append(`epn.${key}`, String(val));
-        } else if (val !== undefined && val !== null) {
-          params.append(`ep.${key}`, String(val));
-        }
-      });
-
-      await fetch(`${GA_COLLECT_ENDPOINT}?${params.toString()}`, {
-        method: "POST",
-        mode: "no-cors"
-      });
     }
-  } catch (err) {
-    // Fail silently so analytics never interrupts extension functionality
-  }
+  });
 }
 
-chrome.runtime.onInstalled.addListener((details) => {
-  sendAnalyticsEvent("extension_installed", {
-    reason: details.reason || "install",
-    version: chrome.runtime.getManifest().version
-  });
-});
-
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.currentStatus) {
-    const newStatus = changes.currentStatus.newValue || "";
-    if (newStatus === "All courses evaluated!" || newStatus.includes("🎉")) {
-      chrome.storage.local.get(["evaluatedCourses", "targetGrade"], (st) => {
-        sendAnalyticsEvent("automation_complete", {
-          courses_evaluated: (st.evaluatedCourses || []).length,
-          target_grade: st.targetGrade || "A"
-        });
-      });
-    }
-  }
+// Clean up any legacy telemetry or runtime password keys on install/update
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.local.remove(["password", "gaClientId", "gaSessionData"]);
+  clearSessionCredentials();
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.action === "TRACK_EVENT") {
-    sendAnalyticsEvent(message.eventName || "extension_event", message.eventParams || {});
-    sendResponse({ status: "tracked" });
-    return true;
+  // Strict sender check: accept messages only from this extension
+  if (!sender || sender.id !== chrome.runtime.id || !message || typeof message.action !== "string") {
+    return false;
   }
 
+  // Control messages are restricted to extension UI pages (popup), never content scripts
   if (message.action === "START_AUTOMATION") {
+    if (sender.tab) {
+      sendResponse({ status: "rejected" });
+      return false;
+    }
+
     const { userId, password, targetGrade, isSessionActive } = message.payload || {};
 
-    sendAnalyticsEvent("automation_start", {
-      target_grade: targetGrade || "A",
-      session_mode: isSessionActive ? "active_session" : "credentials"
-    });
+    (async () => {
+      if (!isSessionActive && (userId || password)) {
+        await setSessionCredentials(userId, password);
+      } else {
+        await clearSessionCredentials();
+      }
 
-    // Save state to chrome.storage.local
-    chrome.storage.local.set({
-      isAutomating: true,
-      userId: userId || "",
-      password: password || "",
-      targetGrade: targetGrade || "A",
-      evaluatedCourses: [],
-      currentStatus: "Starting automation...",
-      logs: ["Starting automation..."],
-      loginAttempts: 0,
-      retryCount: 0,
-      courseProgress: null
-    }, () => {
-      // If user is already on an active UCAM session, preserve the current tab and don't navigate to login
+      // Persist non-sensitive automation state (never write runtime password to persistent disk storage)
+      await chrome.storage.local.remove(["password"]);
+      await chrome.storage.local.set({
+        isAutomating: true,
+        targetGrade: targetGrade || "A",
+        evaluatedCourses: [],
+        currentStatus: "Starting automation...",
+        logs: ["Starting automation..."],
+        loginAttempts: 0,
+        retryCount: 0,
+        courseProgress: null
+      });
+
       chrome.tabs.query({ active: true, currentWindow: true }, (activeTabs) => {
         const activeTab = activeTabs && activeTabs[0];
-        let isActiveUcam = false;
-        if (activeTab && activeTab.url) {
-          try {
-            const parsed = new URL(activeTab.url);
-            const path = parsed.pathname.toLowerCase();
-            isActiveUcam =
-              parsed.hostname.toLowerCase() === "ucam.uiu.ac.bd" &&
-              path !== "/" &&
-              path !== "" &&
-              !path.includes("login.aspx");
-          } catch (e) {}
-        }
+        const isActiveUcam = activeTab && isAuthenticatedUcamUrl(activeTab.url);
 
         if (isSessionActive || isActiveUcam) {
           if (activeTab) {
-            chrome.tabs.sendMessage(activeTab.id, { action: "TRIGGER_AUTOMATION" }, (resp) => {
-              if (chrome.runtime.lastError || !resp || resp.status !== "ok") {
-                // Content script is missing or invalidated (e.g. tab was open before extension reload/install).
-                // Reload the active UCAM tab so Chrome injects the fresh content script, which auto-resumes via storage.
-                chrome.storage.local.set({
-                  currentStatus: "Refreshing UCAM tab to connect extension...",
-                  logs: [
-                    "Starting automation...",
-                    "Refreshing UCAM tab to connect extension..."
-                  ]
-                }, () => {
-                  chrome.tabs.reload(activeTab.id);
-                });
-              }
-            });
+            triggerOrReloadTab(activeTab.id);
           }
         } else {
-          // Find or create a tab for UCAM
-          chrome.tabs.query({ url: "*://ucam.uiu.ac.bd/*" }, (tabs) => {
+          chrome.tabs.query({ url: "https://ucam.uiu.ac.bd/*" }, (tabs) => {
             if (tabs && tabs.length > 0) {
-              const tab = tabs[0];
-              chrome.tabs.update(tab.id, { active: true, url: "https://ucam.uiu.ac.bd/" });
+              const authTab = tabs.find((t) => isAuthenticatedUcamUrl(t.url));
+              if (authTab) {
+                chrome.tabs.update(authTab.id, { active: true }, () => {
+                  triggerOrReloadTab(authTab.id);
+                });
+              } else {
+                const tab = tabs[0];
+                chrome.tabs.update(tab.id, { active: true, url: `${UCAM_ORIGIN}/` });
+              }
             } else {
-              chrome.tabs.create({ url: "https://ucam.uiu.ac.bd/", active: true });
+              chrome.tabs.create({ url: `${UCAM_ORIGIN}/`, active: true });
             }
           });
         }
       });
+
       sendResponse({ status: "started" });
-    });
-    return true; // Keep message channel open for async response
+    })();
+
+    return true;
   }
 
   if (message.action === "STOP_AUTOMATION") {
-    sendAnalyticsEvent("automation_stop");
+    if (sender.tab) {
+      sendResponse({ status: "rejected" });
+      return false;
+    }
 
-    chrome.storage.local.set({
-      isAutomating: false,
-      currentStatus: "Stopped by user.",
-      loginAttempts: 0,
-      courseProgress: null
-    }, () => {
-      chrome.storage.local.remove(["password"], () => {
-        sendResponse({ status: "stopped" });
+    (async () => {
+      await clearSessionCredentials();
+      await chrome.storage.local.set({
+        isAutomating: false,
+        currentStatus: "Stopped by user.",
+        loginAttempts: 0,
+        retryCount: 0,
+        courseProgress: null
       });
-    });
+      sendResponse({ status: "stopped" });
+    })();
+
     return true;
   }
-});
 
+  // Scoped credential retrieval: only granted to a UCAM login page while automation is actively running
+  if (message.action === "GET_LOGIN_CREDENTIALS") {
+    if (!sender.tab || !isUcamLoginUrl(sender.tab.url)) {
+      sendResponse({ userId: "", password: "" });
+      return false;
+    }
+
+    (async () => {
+      const state = await chrome.storage.local.get(["isAutomating"]);
+      if (!state.isAutomating) {
+        sendResponse({ userId: "", password: "" });
+        return;
+      }
+      const creds = await getSessionCredentials();
+      sendResponse(creds);
+    })();
+
+    return true;
+  }
+
+  // Clear in-memory runtime credentials as soon as login succeeds or errors
+  if (message.action === "CLEAR_LOGIN_CREDENTIALS") {
+    if (sender.tab && !isUcamOriginUrl(sender.tab.url)) {
+      sendResponse({ status: "rejected" });
+      return false;
+    }
+
+    (async () => {
+      await clearSessionCredentials();
+      sendResponse({ status: "cleared" });
+    })();
+
+    return true;
+  }
+
+  return false;
+});

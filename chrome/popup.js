@@ -8,23 +8,6 @@
  */
 
 document.addEventListener("DOMContentLoaded", async () => {
-  // Track popup view in Google Analytics 4 (G-C4N17838KF)
-  chrome.runtime.sendMessage(
-    {
-      action: "TRACK_EVENT",
-      eventName: "page_view",
-      eventParams: {
-        page_title: document.title || "UIU UCAM Course Evaluation Automator",
-        page_location: document.location.href
-      }
-    },
-    () => {
-      if (chrome.runtime.lastError) {
-        // Ignore if background worker is waking up
-      }
-    }
-  );
-
   const userIdInput = document.getElementById("user-id");
   const passwordInput = document.getElementById("password");
   const gradeSelect = document.getElementById("grade-select");
@@ -79,8 +62,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     return { title: normalized, meta: "" };
   }
 
+  let lastChecklistRenderKey = "";
+
+  function isErrorStatus(status) {
+    if (!status) return false;
+    const lower = String(status).toLowerCase();
+    return status.includes("❌") || lower.includes("failed") || lower.includes("error");
+  }
+
   function renderCourseChecklist(courses, skipped) {
     if (!courseListItems) return;
+    const renderKey = JSON.stringify({ courses: courses || [], skipped: skipped || [] });
+    if (renderKey === lastChecklistRenderKey) return;
+    lastChecklistRenderKey = renderKey;
+
     courseListItems.replaceChildren();
 
     if (!courses || courses.length === 0) {
@@ -206,16 +201,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  if (data.rememberMe !== false) {
+  // Always restore expected grade preference regardless of Save Login toggle
+  if (data.savedGrade) {
+    gradeSelect.value = data.savedGrade;
+  }
+
+  // Credential persistence is strictly opt-in
+  if (data.rememberMe === true) {
     if (data.savedUserId) userIdInput.value = data.savedUserId;
     if (data.savedPassword) passwordInput.value = data.savedPassword;
-    if (data.savedGrade) gradeSelect.value = data.savedGrade;
     rememberMeCheckbox.checked = true;
   } else {
     rememberMeCheckbox.checked = false;
   }
 
-  const isErr = data.currentStatus && (data.currentStatus.includes("❌") || data.currentStatus.toLowerCase().includes("failed") || data.currentStatus.toLowerCase().includes("error"));
+  const isErr = isErrorStatus(data.currentStatus);
   updateUIState(data.isAutomating, isErr);
   updateCourseProgressUI(data.courseProgress, data.isAutomating);
   renderLogs(data.logs || []);
@@ -233,18 +233,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  // 3. Auto-save credentials handler when user toggles or edits
+  // 3. Always save grade preference; persist credentials ONLY when Save Login is opted-in
+  const saveGradePreference = () => {
+    chrome.storage.local.set({ savedGrade: gradeSelect.value });
+  };
+
   const saveCredentialsIfEnabled = () => {
+    saveGradePreference();
     if (rememberMeCheckbox.checked) {
       const uid = userIdInput.value.trim();
       const pwd = passwordInput.value.trim();
-      const grd = gradeSelect.value;
+      chrome.storage.local.set({ rememberMe: true });
       if (uid || pwd) {
         chrome.storage.local.set({
           savedUserId: uid,
-          savedPassword: pwd,
-          savedGrade: grd,
-          rememberMe: true
+          savedPassword: pwd
         });
       }
     } else {
@@ -256,7 +259,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   rememberMeCheckbox.addEventListener("change", saveCredentialsIfEnabled);
   userIdInput.addEventListener("change", saveCredentialsIfEnabled);
   passwordInput.addEventListener("change", saveCredentialsIfEnabled);
-  gradeSelect.addEventListener("change", saveCredentialsIfEnabled);
+  gradeSelect.addEventListener("change", saveGradePreference);
 
   // 3.5 Detect if active tab is already on an authenticated UCAM page
   let isSessionActive = false;
@@ -289,11 +292,13 @@ document.addEventListener("DOMContentLoaded", async () => {
           }
         }
 
-        // If on UCAM tab, try to fetch live course list if on Evaluation Form
+        // If on UCAM tab, fetch live course list when on Evaluation Form (also clears list when 0 remain)
         chrome.tabs.sendMessage(tabs[0].id, { action: "GET_COURSES" }, (res) => {
-          if (!chrome.runtime.lastError && res && res.courses && res.courses.length > 0) {
-            detectedCourses = res.courses;
-            renderCourseChecklist(detectedCourses, skippedCourses);
+          if (!chrome.runtime.lastError && res) {
+            if (res.onEvalForm || (res.courses && res.courses.length > 0)) {
+              detectedCourses = res.courses || [];
+              renderCourseChecklist(detectedCourses, skippedCourses);
+            }
           }
         });
       }
@@ -333,9 +338,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // 5. Stop Automation
   stopBtn.addEventListener("click", () => {
-    chrome.runtime.sendMessage({ action: "STOP_AUTOMATION" }, (response) => {
+    chrome.runtime.sendMessage({ action: "STOP_AUTOMATION" }, () => {
       updateUIState(false);
-      console.log("[Auth: iabir2230474] Stopped:", response);
     });
   });
 
@@ -355,9 +359,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (area === "local") {
       if (changes.isAutomating || changes.currentStatus) {
         chrome.storage.local.get(["isAutomating", "currentStatus"], (st) => {
-          const isErr = st.currentStatus && (st.currentStatus.includes("❌") || st.currentStatus.toLowerCase().includes("failed"));
+          const isErr = isErrorStatus(st.currentStatus);
           updateUIState(st.isAutomating, isErr);
-          if (isErr && changes.currentStatus && changes.currentStatus.newValue) {
+          if (!st.isAutomating && isErr && changes.currentStatus && changes.currentStatus.newValue) {
             const cleanMsg = changes.currentStatus.newValue.replace(/^❌\s*(Login Failed:\s*)?/, "");
             showPopupToast(cleanMsg, "error");
           }
@@ -434,15 +438,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function updateUIState(isAutomating, isError = false) {
-    if (isError) {
-      statusIndicator.textContent = "Error";
-      statusIndicator.className = "status error";
-      startBtn.style.display = "flex";
-      stopBtn.style.display = "none";
-      userIdInput.disabled = false;
-      passwordInput.disabled = false;
-      gradeSelect.disabled = false;
-    } else if (isAutomating) {
+    if (isAutomating) {
       statusIndicator.textContent = "Running";
       statusIndicator.className = "status running";
       startBtn.style.display = "none";
@@ -450,6 +446,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       userIdInput.disabled = true;
       passwordInput.disabled = true;
       gradeSelect.disabled = true;
+    } else if (isError) {
+      statusIndicator.textContent = "Error";
+      statusIndicator.className = "status error";
+      startBtn.style.display = "flex";
+      stopBtn.style.display = "none";
+      userIdInput.disabled = false;
+      passwordInput.disabled = false;
+      gradeSelect.disabled = false;
     } else {
       statusIndicator.textContent = "Idle";
       statusIndicator.className = "status idle";

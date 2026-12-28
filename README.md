@@ -1,7 +1,7 @@
 # UIU UCAM Course Evaluation Automator
 
 **Author**: **Irfan Haider Abir** ([@iRfANhAiDeRABiR](https://github.com/iRfANhAiDeRABiR))  
-**Version**: `1.1.0` (Manifest V3 — Chrome & Firefox)  
+**Version**: `1.1.1` (Manifest V3 — Chrome & Firefox)  
 **Chrome Web Store**: [Install from Chrome Web Store](https://chromewebstore.google.com/detail/uiu-ucam-evaluation-autom/meooagbgjigmhcmbbfjbkdnjdicgccea)  
 **Website**: [https://irfanhaiderabir.github.io/UIU-Course-Evaluation-Tool/](https://irfanhaiderabir.github.io/UIU-Course-Evaluation-Tool/)
 

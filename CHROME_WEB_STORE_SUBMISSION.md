@@ -47,8 +47,8 @@ UIU UCAM Course Evaluation Automator is a modern, lightweight, and secure browse
 🔒 PRIVACY & SECURITY FIRST:
 • 100% Client-Side: All processing occurs entirely inside your local browser.
 • Zero Data Collection: The extension does NOT collect, track, transmit, or sell any personal data or browsing history.
-• Safe Password Handling: Passwords used during the session are purged from memory immediately after authentication.
-• Local Storage Only: If "Save Login Info" is enabled, credentials remain encrypted inside Chrome's local storage (chrome.storage.local) on your device only.
+• Safe Password Handling: Runtime passwords stay in browser session memory (`chrome.storage.session`) only during login and are purged immediately after authentication.
+• Opt-In Local Storage Only: "Save Login" is off by default; if explicitly enabled, credentials stay locally in Chrome's extension storage (`chrome.storage.local`) on your device only and are never transmitted anywhere except UCAM.
 • Scoped Exclusively to UCAM: The extension operates ONLY on https://ucam.uiu.ac.bd/* and has zero access to any other website.
 
 📖 HOW TO USE:
@@ -115,11 +115,11 @@ https://irfanhaiderabir.github.io/UIU-Course-Evaluation-Tool/privacy-policy.html
 
 ## 4. Packaging the Extension (.ZIP)
 
-Package only runtime files into `UIU-UCAM-Evaluation-Automator-Chrome-v1.1.0.zip`:
+Package only runtime files into `UIU-UCAM-Evaluation-Automator-Chrome-v1.1.1.zip`:
 
 ### PowerShell Command:
 ```powershell
-Compress-Archive -Path "chrome\*" -DestinationPath "UIU-UCAM-Evaluation-Automator-Chrome-v1.1.0.zip" -Force
+Compress-Archive -Path "chrome\*" -DestinationPath "UIU-UCAM-Evaluation-Automator-Chrome-v1.1.1.zip" -Force
 ```
 *(Or simply run `.\build.ps1` to build both Chrome and Firefox packages automatically!)*
 
@@ -133,7 +133,7 @@ Compress-Archive -Path "chrome\*" -DestinationPath "UIU-UCAM-Evaluation-Automato
    Click on **UIU UCAM Evaluation Automator**.
 3. **Upload Updated Package**:
    - Go to **Package** tab.
-   - Click **"Upload new package"** and select `UIU-UCAM-Evaluation-Automator-Chrome-v1.1.0.zip`.
+   - Click **"Upload new package"** and select `UIU-UCAM-Evaluation-Automator-Chrome-v1.1.1.zip`.
 4. **Update Store Listing Graphics**:
    - In the **Store Listing** tab, ensure any rejected promotional images are replaced with `promo_banner.jpg`.
 5. **Update Privacy Tab**:
@@ -143,4 +143,4 @@ Compress-Archive -Path "chrome\*" -DestinationPath "UIU-UCAM-Evaluation-Automato
 6. **Submit for Review**:
    - Click the blue **"Submit for review"** button at the top right.
    - In the submission comments (if asked), add:
-     > *"Updated version 1.1.0: Added full support for the redesigned UIU UCAM V3 Course Evaluation page (direct navbar navigation, ASP.NET AJAX UpdatePanel postbacks, pill-style rating controls across Theory/Lab/Business forms, V3 dialog handling, interactive course selection checklist, and active-session auto-detection)."*
+     > *"Updated version 1.1.1: Full UCAM V3 Course Evaluation support (direct navbar navigation, AJAX UpdatePanel postbacks, pill-style ratings across Theory/Lab/Business forms, V3 dialog handling), modernized UI, zero-telemetry hardening (removed GA4), session-only runtime credential handling, and scoped alert/confirm hooks."*
